@@ -1,0 +1,105 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { apiFetch } from '../../lib/api';
+import { useAuth } from '../../context/AuthContext';
+import type { User } from '../../types';
+
+export function AdminLoginPage() {
+  const { loginWithToken } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('admin@eventghuru.in');
+  const [password, setPassword] = useState('admin123');
+  const [totpCode, setTotpCode] = useState('482910');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const res = await apiFetch<{ token: string; user: User }>('/auth/admin-login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password, totpCode }),
+      });
+      loginWithToken(res.token, res.user);
+      navigate('/admin/dashboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Admin authentication failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-deep-navy text-card-surface flex items-center justify-center p-md">
+      <div className="w-full max-w-md bg-navy-surface border border-card-surface/15 rounded-xl p-xl flex flex-col gap-md shadow-2xl">
+        <div className="flex items-center gap-xs">
+          <span className="w-10 h-10 rounded-sm bg-electric-purple inline-flex items-center justify-center">
+            <span className="material-symbols-outlined">admin_panel_settings</span>
+          </span>
+          <div>
+            <h1 className="font-headline text-title-md">Event Ghuru Control</h1>
+            <p className="font-label text-label-sm uppercase text-purple-light">
+              2FA Hardware / TOTP Enforced
+            </p>
+          </div>
+        </div>
+
+        {error && (
+          <div className="p-sm rounded-md bg-error/20 text-card-surface font-label text-label-md border border-error">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="flex flex-col gap-sm">
+          <label className="flex flex-col gap-micro">
+            <span className="font-label text-label-md text-purple-light">Admin Email</span>
+            <input
+              required
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface"
+            />
+          </label>
+          <label className="flex flex-col gap-micro">
+            <span className="font-label text-label-md text-purple-light">Password</span>
+            <input
+              required
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface"
+            />
+          </label>
+          <label className="flex flex-col gap-micro">
+            <span className="font-label text-label-md text-purple-light">
+              6-Digit Authenticator Code (Demo: 482910)
+            </span>
+            <input
+              required
+              type="text"
+              maxLength={6}
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value)}
+              className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-price tracking-widest text-center text-title-md tabular-nums"
+            />
+          </label>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="mt-xs min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg hover:brightness-95"
+          >
+            {loading ? 'Verifying 2FA...' : 'Verify & Enter Control Center'}
+          </button>
+        </form>
+
+        <Link to="/" className="text-center font-label text-label-md text-purple-light hover:underline">
+          ← Back to Customer Marketplace
+        </Link>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,248 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ORGANIZER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum KycStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  PENDING
+  CANCELLED
+  REFUNDED
+}
+
+enum TicketStatus {
+  VALID
+  USED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  UPI
+  CARD
+  NETBANKING
+  WALLET
+}
+
+enum PaymentStatus {
+  CAPTURED
+  PENDING
+  FAILED
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  APPROVED
+  PROCESSED
+  REJECTED
+}
+
+enum PayoutStatus {
+  SCHEDULED
+  PROCESSING
+  PAID
+}
+
+enum DiscountType {
+  PERCENT
+  FLAT
+}
+
+model User {
+  id               String             @id @default(cuid())
+  name             String
+  email            String             @unique
+  phone            String?
+  passwordHash     String
+  role             UserRole           @default(USER)
+  status           AccountStatus      @default(ACTIVE)
+  city             String             @default("Chennai")
+  interests        String[]           @default([])
+  savedAttendees   Json               @default("[]")
+  ghuruCoins       Int                @default(100)
+  twoFactorEnabled Boolean            @default(false)
+  twoFactorSecret  String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  organizerProfile OrganizerProfile?
+  bookings         Booking[]
+  payments         Payment[]
+  refunds          Refund[]
+  wishlistItems    WishlistItem[]
+}
+
+model OrganizerProfile {
+  id               String       @id @default(cuid())
+  userId           String       @unique
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brandName        String
+  legalName        String
+  gstin            String?
+  pan              String?
+  bankName         String?
+  bankAccountLast4 String?
+  ifsc             String?
+  kycStatus        KycStatus    @default(PENDING)
+  kycNotes         String?
+  commissionRate   Float        @default(8.0)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  payouts          Payout[]
+  promoCodes       PromoCode[]
+}
+
+model Booking {
+  id                String        @id @default(cuid())
+  bookingCode       String        @unique
+  userId            String?
+  user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  eventMongoId      String
+  eventTitle        String
+  city              String
+  venueName         String
+  sessionLabel      String
+  sessionDate       String
+  status            BookingStatus @default(CONFIRMED)
+  subtotalInr       Int
+  convenienceFeeInr Int
+  gstInr            Int           @default(0)
+  discountInr       Int           @default(0)
+  totalInr          Int
+  promoCode         String?
+  attendeeName      String
+  attendeeEmail     String
+  attendeePhone     String
+  attendeesJson     Json          @default("[]")
+  addOnsJson        Json          @default("[]")
+  splitPayJson      Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tickets           Ticket[]
+  payments          Payment[]
+  refunds           Refund[]
+
+  @@index([userId])
+  @@index([eventMongoId])
+  @@index([status])
+}
+
+model Ticket {
+  id          String       @id @default(cuid())
+  bookingId   String
+  booking     Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  ticketCode  String       @unique
+  qrPayload   String       @unique
+  tierName    String
+  seatLabel   String?
+  holderName  String
+  priceInr    Int
+  status      TicketStatus @default(VALID)
+  checkedInAt DateTime?
+  gateName    String?
+  createdAt   DateTime     @default(now())
+
+  @@index([bookingId])
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  bookingId String
+  booking   Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  txnRef    String        @unique
+  method    PaymentMethod
+  provider  String
+  amountInr Int
+  status    PaymentStatus @default(CAPTURED)
+  paidAt    DateTime      @default(now())
+
+  refunds   Refund[]
+
+  @@index([bookingId])
+  @@index([status])
+}
+
+model Refund {
+  id             String       @id @default(cuid())
+  bookingId      String
+  booking        Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  paymentId      String
+  payment        Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  amountInr      Int
+  reason         String
+  policyEligible Boolean      @default(true)
+  status         RefundStatus @default(PENDING)
+  adminNotes     String?
+  requestedAt    DateTime     @default(now())
+  processedAt    DateTime?
+
+  @@index([status])
+}
+
+model Payout {
+  id          String           @id @default(cuid())
+  organizerId String
+  organizer   OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  payoutRef   String           @unique
+  amountInr   Int
+  periodLabel String
+  status      PayoutStatus     @default(SCHEDULED)
+  settledAt   DateTime?
+  createdAt   DateTime         @default(now())
+
+  @@index([organizerId])
+}
+
+model WishlistItem {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventMongoId String
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, eventMongoId])
+}
+
+model PromoCode {
+  id             String           @id @default(cuid())
+  code           String           @unique
+  eventMongoId   String?
+  organizerId    String?
+  organizer      OrganizerProfile? @relation(fields: [organizerId], references: [id], onDelete: SetNull)
+  discountType   DiscountType     @default(PERCENT)
+  discountValue  Int
+  maxDiscountInr Int?
+  minOrderInr    Int              @default(0)
+  usageLimit     Int              @default(500)
+  usedCount      Int              @default(0)
+  active         Boolean          @default(true)
+  expiresAt      DateTime?
+  createdAt      DateTime         @default(now())
+}

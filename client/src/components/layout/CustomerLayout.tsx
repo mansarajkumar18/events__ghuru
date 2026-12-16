@@ -1,0 +1,346 @@
+import React, { useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { useCity, CITIES } from '../../context/CityContext';
+import { useCart } from '../../context/CartContext';
+
+export function CustomerLayout({ children }: { children: React.ReactNode }) {
+  const { user, logout } = useAuth();
+  const { city, setCity } = useCity();
+  const { ticketCount } = useCart();
+  const navigate = useNavigate();
+  const [cityOpen, setCityOpen] = useState(false);
+
+  return (
+    <div className="bg-page-bg text-main-text font-body min-h-screen flex flex-col">
+      {/* TOP NAVIGATION */}
+      <header className="bg-deep-navy text-card-surface sticky top-0 z-40 border-b border-navy-surface">
+        <div className="max-w-container-max mx-auto px-sm md:px-md h-[72px] flex items-center justify-between gap-sm">
+          <div className="flex items-center gap-md">
+            <Link to="/" className="flex items-center gap-xs shrink-0">
+              <span className="w-9 h-9 rounded-sm bg-electric-purple text-card-surface inline-flex items-center justify-center">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  confirmation_number
+                </span>
+              </span>
+              <span className="font-headline text-title-md text-card-surface tracking-tight">
+                Event Ghuru
+              </span>
+            </Link>
+
+            {/* City Switcher */}
+            <div className="relative hidden sm:block">
+              <button
+                type="button"
+                onClick={() => setCityOpen((o) => !o)}
+                className="min-h-[44px] px-sm rounded-full bg-navy-surface text-card-surface font-label text-label-md inline-flex items-center gap-micro border border-card-surface/10 hover:border-electric-purple transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px] text-vibrant-orange">
+                  location_on
+                </span>
+                <span>{city === 'All' ? 'All Cities' : city}</span>
+                <span className="material-symbols-outlined text-[18px]">expand_more</span>
+              </button>
+              {cityOpen && (
+                <div className="absolute left-0 mt-xs w-48 bg-card-surface text-main-text rounded-md shadow-xl border border-border-line py-xs z-50">
+                  {CITIES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => {
+                        setCity(c);
+                        setCityOpen(false);
+                      }}
+                      className={`w-full text-left px-sm py-xs font-label text-label-md hover:bg-purple-light flex items-center justify-between ${
+                        city === c ? 'text-electric-purple bg-purple-light/50' : ''
+                      }`}
+                    >
+                      <span>{c === 'All' ? 'All Cities' : c}</span>
+                      {city === c && (
+                        <span className="material-symbols-outlined text-[16px]">check</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <nav aria-label="Primary" className="hidden lg:flex items-center gap-md ml-xs">
+              <NavLink
+                to="/explore"
+                className={({ isActive }) =>
+                  `font-label text-label-lg transition-colors ${
+                    isActive
+                      ? 'text-card-surface underline decoration-vibrant-orange underline-offset-8'
+                      : 'text-purple-light hover:text-card-surface'
+                  }`
+                }
+              >
+                Explore
+              </NavLink>
+              <NavLink
+                to="/categories"
+                className={({ isActive }) =>
+                  `font-label text-label-lg transition-colors ${
+                    isActive
+                      ? 'text-card-surface underline decoration-vibrant-orange underline-offset-8'
+                      : 'text-purple-light hover:text-card-surface'
+                  }`
+                }
+              >
+                Categories
+              </NavLink>
+              <NavLink
+                to="/map"
+                className={({ isActive }) =>
+                  `font-label text-label-lg transition-colors ${
+                    isActive
+                      ? 'text-card-surface underline decoration-vibrant-orange underline-offset-8'
+                      : 'text-purple-light hover:text-card-surface'
+                  }`
+                }
+              >
+                Map View
+              </NavLink>
+              <Link
+                to={user?.role === 'ORGANIZER' || user?.role === 'ADMIN' ? '/organizer/dashboard' : '/organizer/kyc'}
+                className="font-label text-label-lg text-purple-light hover:text-card-surface transition-colors"
+              >
+                For Organizers
+              </Link>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-xs">
+            <Link
+              to="/search"
+              aria-label="Search events"
+              className="w-[44px] h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[20px]">search</span>
+            </Link>
+
+            <Link
+              to="/wishlist"
+              className="hidden md:inline-flex min-h-[44px] px-sm rounded-md text-purple-light hover:text-card-surface font-label text-label-lg items-center gap-micro"
+            >
+              <span className="material-symbols-outlined text-[20px]">favorite_border</span>
+              <span>Wishlist</span>
+            </Link>
+
+            {ticketCount > 0 && (
+              <Link
+                to="/cart"
+                className="min-h-[44px] px-sm rounded-full bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro"
+              >
+                <span className="material-symbols-outlined text-[18px]">shopping_bag</span>
+                <span className="tabular-nums">{ticketCount}</span>
+              </Link>
+            )}
+
+            {user ? (
+              <div className="flex items-center gap-xs">
+                <Link
+                  to="/notifications"
+                  aria-label="Notifications"
+                  className="w-[44px] h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30"
+                >
+                  <span className="material-symbols-outlined text-[20px]">notifications</span>
+                </Link>
+                <Link
+                  to="/my-bookings"
+                  className="hidden sm:inline-flex min-h-[44px] px-sm rounded-md bg-navy-surface text-card-surface font-label text-label-md items-center gap-micro border border-card-surface/15 hover:border-electric-purple"
+                >
+                  <span className="material-symbols-outlined text-[18px] text-vibrant-orange">
+                    confirmation_number
+                  </span>
+                  <span>My Bookings</span>
+                </Link>
+                <Link
+                  to="/profile"
+                  className="min-h-[44px] px-sm rounded-md bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro"
+                >
+                  <span className="material-symbols-outlined text-[18px]">person</span>
+                  <span className="hidden md:inline">{user.name.split(' ')[0]}</span>
+                </Link>
+                {user.role === 'ADMIN' && (
+                  <Link
+                    to="/admin/dashboard"
+                    className="hidden xl:inline-flex min-h-[44px] px-sm rounded-md bg-vibrant-orange text-deep-navy font-label text-label-md items-center"
+                  >
+                    Admin
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    navigate('/');
+                  }}
+                  title="Logout"
+                  className="hidden sm:inline-flex w-[44px] h-[44px] rounded-md bg-navy-surface text-purple-light hover:text-card-surface items-center justify-center"
+                >
+                  <span className="material-symbols-outlined text-[18px]">logout</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="hidden sm:inline-flex min-h-[44px] px-sm rounded-md bg-navy-surface text-card-surface font-label text-label-lg border border-card-surface/15 items-center hover:border-electric-purple transition-colors"
+                >
+                  Login
+                </Link>
+                <Link
+                  to="/register"
+                  className="min-h-[44px] px-sm rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center hover:brightness-95 transition"
+                >
+                  Sign Up
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 pb-2xl lg:pb-xl">{children}</main>
+
+      {/* DARK NAVY FOOTER */}
+      <footer className="bg-deep-navy text-card-surface border-t border-navy-surface mt-auto pb-16 lg:pb-0">
+        <div className="max-w-container-max mx-auto px-sm md:px-md py-xl grid grid-cols-2 md:grid-cols-5 gap-lg">
+          <div className="col-span-2 md:col-span-1 flex flex-col gap-sm">
+            <div className="flex items-center gap-xs">
+              <span className="w-8 h-8 rounded-sm bg-electric-purple text-card-surface inline-flex items-center justify-center">
+                <span className="material-symbols-outlined text-[18px]">confirmation_number</span>
+              </span>
+              <span className="font-headline text-title-md text-card-surface">Event Ghuru</span>
+            </div>
+            <p className="font-body text-body-md text-purple-light">
+              Discover. Book. Experience. India&apos;s trusted live event marketplace.
+            </p>
+          </div>
+          <div className="flex flex-col gap-xs">
+            <span className="font-label text-label-sm uppercase text-purple-light">Discover</span>
+            <Link to="/explore?category=Concerts" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Concerts &amp; Music
+            </Link>
+            <Link to="/categories" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              All Categories
+            </Link>
+            <Link to="/map" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Events Near Me
+            </Link>
+          </div>
+          <div className="flex flex-col gap-xs">
+            <span className="font-label text-label-sm uppercase text-purple-light">Account</span>
+            <Link to="/my-bookings" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              My Bookings &amp; QR
+            </Link>
+            <Link to="/wishlist" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Saved Wishlist
+            </Link>
+            <Link to="/profile" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Ghuru Coins
+            </Link>
+          </div>
+          <div className="flex flex-col gap-xs">
+            <span className="font-label text-label-sm uppercase text-purple-light">Portals</span>
+            <Link to="/organizer/dashboard" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Organizer Studio
+            </Link>
+            <Link to="/organizer/kyc" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Organizer KYC
+            </Link>
+            <Link to="/admin/login" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Admin Control (2FA)
+            </Link>
+          </div>
+          <div className="flex flex-col gap-xs">
+            <span className="font-label text-label-sm uppercase text-purple-light">Support</span>
+            <Link to="/notifications" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Alerts &amp; Updates
+            </Link>
+            <Link to="/reviews" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Reviews &amp; Ratings
+            </Link>
+            <Link to="/cart" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              View Cart
+            </Link>
+          </div>
+        </div>
+        <div className="border-t border-navy-surface">
+          <div className="max-w-container-max mx-auto px-sm md:px-md py-md flex flex-col md:flex-row items-center justify-between gap-sm">
+            <p className="font-label text-label-sm text-purple-light">
+              Cities: Chennai • Bengaluru • Mumbai • Delhi NCR • Hyderabad • Pune
+            </p>
+            <p className="font-label text-label-sm text-purple-light">
+              Payments: UPI • RuPay • Visa • Mastercard • NetBanking
+            </p>
+          </div>
+        </div>
+      </footer>
+
+      {/* MOBILE BOTTOM NAVIGATION */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-card-surface border-t border-border-line px-xs py-micro grid grid-cols-5"
+      >
+        <NavLink
+          to="/"
+          className={({ isActive }) =>
+            `min-h-[48px] flex flex-col items-center justify-center ${
+              isActive ? 'text-electric-purple' : 'text-muted-text'
+            }`
+          }
+        >
+          <span className="material-symbols-outlined text-[22px]">home</span>
+          <span className="font-label text-label-sm">Home</span>
+        </NavLink>
+        <NavLink
+          to="/explore"
+          className={({ isActive }) =>
+            `min-h-[48px] flex flex-col items-center justify-center ${
+              isActive ? 'text-electric-purple' : 'text-muted-text'
+            }`
+          }
+        >
+          <span className="material-symbols-outlined text-[22px]">explore</span>
+          <span className="font-label text-label-sm">Explore</span>
+        </NavLink>
+        <NavLink
+          to="/my-bookings"
+          className={({ isActive }) =>
+            `min-h-[48px] flex flex-col items-center justify-center ${
+              isActive ? 'text-electric-purple' : 'text-muted-text'
+            }`
+          }
+        >
+          <span className="material-symbols-outlined text-[22px]">confirmation_number</span>
+          <span className="font-label text-label-sm">Tickets</span>
+        </NavLink>
+        <NavLink
+          to="/wishlist"
+          className={({ isActive }) =>
+            `min-h-[48px] flex flex-col items-center justify-center ${
+              isActive ? 'text-electric-purple' : 'text-muted-text'
+            }`
+          }
+        >
+          <span className="material-symbols-outlined text-[22px]">favorite_border</span>
+          <span className="font-label text-label-sm">Wishlist</span>
+        </NavLink>
+        <NavLink
+          to="/profile"
+          className={({ isActive }) =>
+            `min-h-[48px] flex flex-col items-center justify-center ${
+              isActive ? 'text-electric-purple' : 'text-muted-text'
+            }`
+          }
+        >
+          <span className="material-symbols-outlined text-[22px]">person</span>
+          <span className="font-label text-label-sm">Profile</span>
+        </NavLink>
+      </nav>
+    </div>
+  );
+}
