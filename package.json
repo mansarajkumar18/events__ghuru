@@ -4,7 +4,8 @@
   "private": true,
   "description": "Event Ghuru — High-trust Event Discovery & Ticket Booking Marketplace (MERN + PostgreSQL)",
   "scripts": {
-    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "postinstall": "npm --prefix server install && npm --prefix client install",
+    "install:all": "npm install",
     "dev": "concurrently -n API,WEB -c cyan,magenta \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
     "build": "npm --prefix server run build && npm --prefix client run build",
     "db:generate": "npm --prefix server run db:generate",
