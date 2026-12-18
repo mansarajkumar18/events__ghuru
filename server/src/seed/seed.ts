@@ -40,6 +40,7 @@ async function seed() {
   ]);
 
   // Clear PostgreSQL tables in FK order
+  await prisma.adminAuditLog.deleteMany();
   await prisma.refund.deleteMany();
   await prisma.payment.deleteMany();
   await prisma.ticket.deleteMany();
@@ -117,6 +118,8 @@ async function seed() {
       city: 'Bengaluru',
       twoFactorEnabled: true,
       twoFactorSecret: '482910',
+      adminSubRole: 'SUPER_ADMIN',
+      adminPermissions: ['*'],
     },
   });
 
@@ -125,13 +128,29 @@ async function seed() {
       userId: orgUser.id,
       brandName: 'Noise & Grains Live',
       legalName: 'Noise and Grains Entertainment Pvt Ltd',
+      city: 'Chennai',
+      categoryFocus: 'Concerts',
       gstin: '33AAACN4821F1Z5',
       pan: 'AAACN4821F',
       bankName: 'HDFC Bank',
+      bankHolderName: 'Noise and Grains Entertainment Pvt Ltd',
+      bankAccountNumber: '50200044114821',
       bankAccountLast4: '4821',
       ifsc: 'HDFC0000142',
+      bankVerified: true,
       kycStatus: 'VERIFIED',
+      featuredBadge: true,
       commissionRate: 8.0,
+      documents: {
+        create: [
+          { docType: 'PAN', label: 'Company PAN Card', documentNumber: 'AAACN4821F', fileName: 'pan-noise-grains.svg', storageKey: 'kyc/org1/pan', status: 'APPROVED' },
+          { docType: 'GSTIN', label: 'GST Registration Certificate', documentNumber: '33AAACN4821F1Z5', fileName: 'gst-noise-grains.svg', storageKey: 'kyc/org1/gst', status: 'APPROVED' },
+          { docType: 'BUSINESS_REGISTRATION', label: 'Certificate of Incorporation', documentNumber: 'CIN-TN-2021-014', fileName: 'coi-noise-grains.svg', storageKey: 'kyc/org1/coi', status: 'APPROVED' },
+          { docType: 'ADDRESS_PROOF', label: 'Registered Office Utility Bill', fileName: 'addr-noise-grains.svg', storageKey: 'kyc/org1/addr', status: 'APPROVED' },
+          { docType: 'BANK_PROOF', label: 'Cancelled Cheque (HDFC 4821)', documentNumber: 'HDFC0000142', fileName: 'bank-noise-grains.svg', storageKey: 'kyc/org1/bank', status: 'APPROVED' },
+          { docType: 'AUTHORISED_PERSON_ID', label: 'Authorised Signatory ID', fileName: 'id-vikram.svg', storageKey: 'kyc/org1/authid', status: 'APPROVED' },
+        ],
+      },
     },
   });
 
@@ -140,13 +159,28 @@ async function seed() {
       userId: pulseUser.id,
       brandName: 'Pulse Collective Pvt Ltd',
       legalName: 'Pulse Collective Experiences LLP',
+      city: 'Mumbai',
+      categoryFocus: 'Concerts',
       gstin: '27AAACP9912K1Z8',
       pan: 'AAACP9912K',
       bankName: 'ICICI Bank',
+      bankHolderName: 'Pulse Collective Experiences LLP',
+      bankAccountNumber: '00040511227740',
       bankAccountLast4: '7740',
       ifsc: 'ICIC0000391',
+      bankVerified: false,
       kycStatus: 'PENDING',
       commissionRate: 8.0,
+      documents: {
+        create: [
+          { docType: 'PAN', label: 'LLP PAN Card', documentNumber: 'AAACP9912K', fileName: 'pan-pulse.svg', storageKey: 'kyc/org2/pan', status: 'PENDING' },
+          { docType: 'GSTIN', label: 'GST Certificate', documentNumber: '27AAACP9912K1Z8', fileName: 'gst-pulse.svg', storageKey: 'kyc/org2/gst', status: 'PENDING' },
+          { docType: 'BUSINESS_REGISTRATION', label: 'LLP Agreement', fileName: 'llp-pulse.svg', storageKey: 'kyc/org2/coi', status: 'PENDING' },
+          { docType: 'ADDRESS_PROOF', label: 'Mumbai Studio Lease', fileName: 'addr-pulse.svg', storageKey: 'kyc/org2/addr', status: 'PENDING' },
+          { docType: 'BANK_PROOF', label: 'Cancelled Cheque (ICICI 7740)', documentNumber: 'ICIC0000391', fileName: 'bank-pulse.svg', storageKey: 'kyc/org2/bank', status: 'PENDING' },
+          { docType: 'AUTHORISED_PERSON_ID', label: 'Authorised Person ID (Rohan)', fileName: 'id-rohan.svg', storageKey: 'kyc/org2/authid', status: 'PENDING' },
+        ],
+      },
     },
   });
 
@@ -637,6 +671,7 @@ async function seed() {
       bookingCode: 'EG-84920A',
       userId: aarav.id,
       eventMongoId: String(anirudhEvent._id),
+      organizerPgId: orgUser.id,
       eventTitle: anirudhEvent.title,
       city: anirudhEvent.city,
       venueName: anirudhEvent.venueName,
@@ -648,6 +683,8 @@ async function seed() {
       gstInr: 70,
       discountInr: 100,
       totalInr: 6358,
+      commissionRateApplied: 8.0,
+      commissionInr: 480,
       promoCode: 'GHURU100',
       attendeeName: 'Aarav Sharma',
       attendeeEmail: 'aarav@eventghuru.in',
@@ -682,10 +719,16 @@ async function seed() {
         create: {
           userId: aarav.id,
           txnRef: 'RZP_992014_UPI',
+          razorpayOrderId: 'order_992014Anirudh',
+          razorpayPaymentId: 'pay_992014AnirudhUPI',
+          utrReference: 'UTR435199201411',
+          bankCode: 'GPAY',
           method: 'UPI',
           provider: 'Google Pay UPI',
           amountInr: 6358,
           status: 'CAPTURED',
+          webhookConfirmedAt: new Date(),
+          reconciliationStatus: 'MATCHED',
         },
       },
     },
@@ -697,6 +740,7 @@ async function seed() {
       bookingCode: 'EG-71042C',
       userId: aarav.id,
       eventMongoId: String(alexEvent._id),
+      organizerPgId: orgUser.id,
       eventTitle: alexEvent.title,
       city: alexEvent.city,
       venueName: alexEvent.venueName,
@@ -708,6 +752,8 @@ async function seed() {
       gstInr: 9,
       discountInr: 0,
       totalInr: 860,
+      commissionRateApplied: 8.0,
+      commissionInr: 64,
       attendeeName: 'Aarav Sharma',
       attendeeEmail: 'aarav@eventghuru.in',
       attendeePhone: '+91 98401 22456',
@@ -727,14 +773,39 @@ async function seed() {
         ],
       },
       payments: {
-        create: {
-          userId: aarav.id,
-          txnRef: 'RZP_774120_CARD',
-          method: 'CARD',
-          provider: 'HDFC Visa Credit',
-          amountInr: 860,
-          status: 'CAPTURED',
-        },
+        create: [
+          {
+            userId: aarav.id,
+            txnRef: 'RZP_774120_FAIL1',
+            razorpayOrderId: 'order_774120Alex',
+            razorpayPaymentId: 'pay_774120CardFail',
+            bankCode: 'HDFC',
+            method: 'CARD',
+            provider: 'HDFC Visa Credit',
+            amountInr: 860,
+            status: 'FAILED',
+            failureCode: 'BAD_REQUEST_ERROR',
+            failureReason: '3DS OTP authentication cancelled by customer',
+            plainFailureReason: 'Card 3D-Secure / OTP authentication was cancelled or failed.',
+            attemptNumber: 1,
+            paidAt: new Date(Date.now() - 86500000),
+          },
+          {
+            userId: aarav.id,
+            txnRef: 'RZP_774120_CARD',
+            razorpayOrderId: 'order_774120Alex',
+            razorpayPaymentId: 'pay_774120CardOK',
+            utrReference: 'RRN435177412098',
+            bankCode: 'HDFC',
+            method: 'CARD',
+            provider: 'HDFC Visa Credit',
+            amountInr: 860,
+            status: 'CAPTURED',
+            attemptNumber: 2,
+            webhookConfirmedAt: new Date(Date.now() - 86400000),
+            reconciliationStatus: 'MATCHED',
+          },
+        ],
       },
     },
   });
@@ -744,6 +815,7 @@ async function seed() {
       bookingCode: 'EG-66219K',
       userId: karthik.id,
       eventMongoId: String(alexEvent._id),
+      organizerPgId: orgUser.id,
       eventTitle: alexEvent.title,
       city: alexEvent.city,
       venueName: alexEvent.venueName,
@@ -755,6 +827,8 @@ async function seed() {
       gstInr: 17,
       discountInr: 0,
       totalInr: 1613,
+      commissionRateApplied: 8.0,
+      commissionInr: 120,
       attendeeName: 'Karthik Subramanian',
       attendeeEmail: 'karthik@eventghuru.in',
       attendeePhone: '+91 98410 55412',
@@ -775,10 +849,16 @@ async function seed() {
         create: {
           userId: karthik.id,
           txnRef: 'RZP_662190_UPI',
+          razorpayOrderId: 'order_662190Karthik',
+          razorpayPaymentId: 'pay_662190KarthikUPI',
+          utrReference: 'UTR435166219044',
+          bankCode: 'YESB',
           method: 'UPI',
           provider: 'PhonePe UPI',
           amountInr: 1613,
           status: 'CAPTURED',
+          reconciliationStatus: 'WEBHOOK_MISSED',
+          reconciliationNotes: 'Missing confirmed payment.captured webhook confirmation.',
         },
       },
     },
@@ -795,6 +875,53 @@ async function seed() {
       policyEligible: true,
       status: 'PENDING',
     },
+  });
+
+  // Webhook event logs for payment monitoring & missed webhook replay demo
+  await prisma.webhookEvent.createMany({
+    data: [
+      {
+        provider: 'RAZORPAY',
+        eventId: 'evt_rzp_992014_captured',
+        eventType: 'payment.captured',
+        status: 'PROCESSED',
+        razorpayOrderId: 'order_992014Anirudh',
+        razorpayPaymentId: 'pay_992014AnirudhUPI',
+        bookingCode: 'EG-84920A',
+        signatureVerified: true,
+        payloadJson: {
+          event: 'payment.captured',
+          payload: { payment: { entity: { id: 'pay_992014AnirudhUPI', order_id: 'order_992014Anirudh', amount: 635800, status: 'captured' } } },
+        },
+        processedAt: new Date(),
+      },
+      {
+        provider: 'RAZORPAY',
+        eventId: 'evt_rzp_662190_missed',
+        eventType: 'payment.captured',
+        status: 'FAILED',
+        paymentId: karthikBooking.payments[0].id,
+        razorpayOrderId: 'order_662190Karthik',
+        razorpayPaymentId: 'pay_662190KarthikUPI',
+        bookingCode: 'EG-66219K',
+        signatureVerified: true,
+        errorMessage: 'Transient timeout while writing webhook confirmation',
+        payloadJson: {
+          event: 'payment.captured',
+          payload: {
+            payment: {
+              entity: {
+                id: 'pay_662190KarthikUPI',
+                order_id: 'order_662190Karthik',
+                amount: 161300,
+                status: 'captured',
+                notes: { bookingCode: 'EG-66219K', paymentId: karthikBooking.payments[0].id },
+              },
+            },
+          },
+        },
+      },
+    ],
   });
 
   // Wishlist for Aarav
@@ -866,12 +993,29 @@ async function seed() {
   ]);
 
   // Moderation reports in MongoDB
+  const flaggedRev = await ReviewModel.create({
+    eventId: anirudhEvent._id,
+    eventTitle: anirudhEvent.title,
+    userPgId: karthik.id,
+    userName: 'Karthik Subramanian',
+    rating: 4,
+    title: 'DM for spare VIP pass',
+    comment: 'Great vibe! Message t.me/resale_passes if anyone needs extra VIP tickets.',
+    moderationStatus: 'FLAGGED',
+    autoFlagReasons: ['Contains external link / resale solicitation'],
+    organizerReply: 'Please only purchase verified passes on Event Ghuru.',
+    organizerReplyAt: new Date(),
+  });
+
   await ModerationReportModel.insertMany([
     {
       targetType: 'EVENT',
       targetId: String(moreEvents[4]._id),
       targetTitle: 'Bandra Sunset Indie Acoustic Night',
+      targetOwnerId: pulseUser.id,
       organizerName: 'Pulse Collective Pvt Ltd',
+      city: 'Mumbai',
+      category: 'Concerts',
       reason: 'Unverified organizer badge display check & sound permit check',
       details: 'Automated trust check flagged unverified KYC organizer hosting >200 capacity event.',
       reporterName: 'Trust & Safety Engine',
@@ -880,13 +1024,32 @@ async function seed() {
     },
     {
       targetType: 'REVIEW',
-      targetId: 'rev-spam-101',
+      targetId: String(flaggedRev._id),
       targetTitle: 'Promotional link in comment section',
+      targetOwnerId: karthik.id,
       organizerName: 'Noise & Grains Live',
+      city: 'Chennai',
+      category: 'Concerts',
       reason: 'Contains external ticket resale Telegram link',
       details: 'Flagged by keyword filter for scalping solicitation.',
+      reporterPgId: 'SYSTEM_AUTOMOD',
       reporterName: 'Auto-Moderation',
       severity: 'MEDIUM',
+      status: 'OPEN',
+    },
+    {
+      targetType: 'IMAGE',
+      targetId: String(moreEvents[4]._id),
+      targetTitle: 'Poster artwork watermark / copyright check',
+      targetOwnerId: pulseUser.id,
+      organizerName: 'Pulse Collective Pvt Ltd',
+      city: 'Mumbai',
+      category: 'Concerts',
+      reason: 'Poster contains unverified sponsor logos',
+      details: 'Reported by community partner for trademark review.',
+      reporterName: 'Aarav Sharma',
+      reporterPgId: aarav.id,
+      severity: 'LOW',
       status: 'OPEN',
     },
   ]);

@@ -1,14 +1,26 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { prisma } from '../config/postgres.js';
-import { authenticate, optionalAuth, type AuthRequest } from '../middleware/auth.js';
+import {
+  authenticate,
+  checkUserBookingEligibility,
+  optionalAuth,
+  type AuthRequest,
+} from '../middleware/auth.js';
 import { EventModel } from '../models/mongo/Event.js';
 import { SeatReservationModel } from '../models/mongo/SeatReservation.js';
 import { NotificationModel } from '../models/mongo/Notification.js';
+import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
+import { AnalyticsEventModel } from '../models/mongo/AnalyticsEvent.js';
+import {
+  computeOrderFeeSnapshot,
+  resolveEffectiveCommissionRate,
+  validatePromoEligibility,
+} from '../services/settingsService.js';
 
 const router = Router();
 
-router.post('/validate-promo', async (req, res, next) => {
+router.post('/validate-promo', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
     const { code, subtotalInr, eventId } = req.body;
     if (!code) {
@@ -20,26 +32,31 @@ router.post('/validate-promo', async (req, res, next) => {
       where: { code: String(code).trim().toUpperCase() },
     });
 
-    if (!promo || !promo.active) {
+    if (!promo) {
       res.status(404).json({ error: 'Invalid or expired promo code' });
       return;
     }
-    if (promo.expiresAt && promo.expiresAt < new Date()) {
-      res.status(400).json({ error: 'This promo code has expired' });
-      return;
-    }
-    if (promo.usedCount >= promo.usageLimit) {
-      res.status(400).json({ error: 'Promo code redemption limit reached' });
-      return;
-    }
-    if (promo.eventMongoId && eventId && promo.eventMongoId !== eventId) {
-      res.status(400).json({ error: 'Promo code does not apply to this event' });
-      return;
-    }
+
+    const ev = eventId
+      ? await EventModel.findById(String(eventId)).select('category organizerPgId').lean()
+      : null;
+    const userPastUsageCount = req.user?.id
+      ? await prisma.booking.count({
+          where: { userId: req.user.id, promoCode: promo.code, status: { in: ['CONFIRMED', 'REFUNDED'] } },
+        })
+      : 0;
 
     const subtotal = Number(subtotalInr) || 0;
-    if (subtotal < promo.minOrderInr) {
-      res.status(400).json({ error: `Minimum order of ₹${promo.minOrderInr} required` });
+    const check = validatePromoEligibility({
+      promo,
+      subtotalInr: subtotal,
+      eventId: eventId ? String(eventId) : undefined,
+      category: ev?.category,
+      organizerPgId: ev?.organizerPgId,
+      userPastUsageCount,
+    });
+    if (!check.valid) {
+      res.status(400).json({ error: check.error });
       return;
     }
 
@@ -69,6 +86,12 @@ router.post('/validate-promo', async (req, res, next) => {
 
 router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
+    const eligibility = await checkUserBookingEligibility(req.user);
+    if (!eligibility.allowed) {
+      res.status(eligibility.statusCode || 403).json({ error: eligibility.error });
+      return;
+    }
+
     const {
       eventMongoId,
       sessionId,
@@ -85,6 +108,9 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
       paymentMethod,
       paymentProvider,
       splitPay,
+      utmSource,
+      utmCampaign,
+      bannerSlot,
     } = req.body;
 
     if (!eventMongoId || !attendeeName || !attendeeEmail || !attendeePhone) {
@@ -96,6 +122,20 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
     if (!event) {
       res.status(404).json({ error: 'Event not found' });
       return;
+    }
+
+    if (event.organizerPgId) {
+      const orgProfile = await prisma.organizerProfile.findUnique({
+        where: { userId: event.organizerPgId },
+        select: { status: true },
+      });
+      if (orgProfile?.status === 'SUSPENDED') {
+        res.status(403).json({
+          error:
+            'Ticket sales are temporarily paused because this organizer is suspended. Existing confirmed tickets remain valid.',
+        });
+        return;
+      }
     }
 
     const selectedSeats: Array<{ seatId: string; tierName: string; priceInr: number }> =
@@ -139,8 +179,38 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
       0
     );
     const subtotalInr = ticketsSubtotal + addOnsSubtotal;
-    const convenienceFeeInr = subtotalInr > 0 ? Math.round(subtotalInr * 0.065) : 0;
-    const gstInr = convenienceFeeInr > 0 ? Math.round(convenienceFeeInr * 0.18) : 0;
+    const platformCfg = await PlatformConfigModel.findOne({ key: 'default' }).lean();
+    if (platformCfg?.maintenanceMode?.enabled && req.user?.role !== 'ADMIN') {
+      res.status(503).json({
+        maintenance: true,
+        error:
+          platformCfg.maintenanceMode.message ||
+          'Event Ghuru checkout is temporarily paused for maintenance.',
+      });
+      return;
+    }
+
+    const orgProfile = await prisma.organizerProfile.findUnique({
+      where: { userId: event.organizerPgId },
+      select: { commissionRate: true, customCommissionOverride: true },
+    });
+    const effectiveComm = resolveEffectiveCommissionRate({
+      globalPercent: platformCfg?.commissionPercent ?? 8.0,
+      categoryCommissions: platformCfg?.categoryCommissions,
+      category: event.category,
+      organizerRate: orgProfile?.commissionRate,
+      customOrganizerOverride: orgProfile?.customCommissionOverride,
+    });
+    const feeSnap = computeOrderFeeSnapshot({
+      subtotalInr,
+      commissionPercent: effectiveComm.rate,
+      convenienceFeePercent: platformCfg?.convenienceFeePercent ?? 6.5,
+      gstPercent: platformCfg?.gstPercent ?? 18.0,
+    });
+    const commissionRateApplied = feeSnap.commissionRateApplied;
+    const commissionInr = feeSnap.commissionInr;
+    const convenienceFeeInr = feeSnap.convenienceFeeInr;
+    const gstInr = feeSnap.gstInr;
 
     let discountInr = 0;
     let appliedPromo: string | null = null;
@@ -148,14 +218,33 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
       const promo = await prisma.promoCode.findUnique({
         where: { code: String(promoCode).trim().toUpperCase() },
       });
-      if (promo && promo.active && promo.usedCount < promo.usageLimit) {
-        discountInr =
-          promo.discountType === 'PERCENT'
-            ? Math.round((subtotalInr * promo.discountValue) / 100)
-            : promo.discountValue;
-        if (promo.maxDiscountInr) discountInr = Math.min(discountInr, promo.maxDiscountInr);
-        discountInr = Math.min(discountInr, subtotalInr);
-        appliedPromo = promo.code;
+      if (promo) {
+        const userUsed = req.user?.id
+          ? await prisma.booking.count({
+              where: {
+                userId: req.user.id,
+                promoCode: promo.code,
+                status: { in: ['CONFIRMED', 'REFUNDED'] },
+              },
+            })
+          : 0;
+        const promoCheck = validatePromoEligibility({
+          promo,
+          subtotalInr,
+          eventId: String(event._id),
+          category: event.category,
+          organizerPgId: event.organizerPgId,
+          userPastUsageCount: userUsed,
+        });
+        if (promoCheck.valid) {
+          discountInr =
+            promo.discountType === 'PERCENT'
+              ? Math.round((subtotalInr * promo.discountValue) / 100)
+              : promo.discountValue;
+          if (promo.maxDiscountInr) discountInr = Math.min(discountInr, promo.maxDiscountInr);
+          discountInr = Math.min(discountInr, subtotalInr);
+          appliedPromo = promo.code;
+        }
       }
     }
 
@@ -172,6 +261,7 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
           bookingCode,
           userId: req.user?.id ?? null,
           eventMongoId: String(event._id),
+          organizerPgId: event.organizerPgId,
           eventTitle: event.title,
           city: event.city,
           venueName: event.venueName,
@@ -183,7 +273,12 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
           gstInr,
           discountInr,
           totalInr,
+          commissionRateApplied,
+          commissionInr,
           promoCode: appliedPromo,
+          utmSource: utmSource ? String(utmSource) : 'direct',
+          utmCampaign: utmCampaign ? String(utmCampaign) : null,
+          bannerSlot: bannerSlot ? String(bannerSlot) : null,
           attendeeName: String(attendeeName),
           attendeeEmail: String(attendeeEmail),
           attendeePhone: String(attendeePhone),
@@ -222,10 +317,15 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
           bookingId: booking.id,
           userId: req.user?.id ?? null,
           txnRef,
+          razorpayOrderId: `order_${crypto.randomBytes(6).toString('hex')}`,
+          razorpayPaymentId: `pay_${crypto.randomBytes(6).toString('hex')}`,
+          utrReference: `UTR${Date.now().toString().slice(-8)}${crypto.randomInt(1000, 9999)}`,
           method: (paymentMethod || 'UPI') as 'UPI' | 'CARD' | 'NETBANKING' | 'WALLET',
           provider: paymentProvider || 'Razorpay UPI',
           amountInr: totalInr,
           status: 'CAPTURED',
+          webhookConfirmedAt: new Date(),
+          reconciliationStatus: 'MATCHED',
         },
       });
 
@@ -237,9 +337,20 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
       }
 
       if (req.user?.id) {
-        await tx.user.update({
+        const earned = Math.max(10, Math.round(totalInr * 0.02));
+        const updatedUser = await tx.user.update({
           where: { id: req.user.id },
-          data: { ghuruCoins: { increment: Math.max(10, Math.round(totalInr * 0.02)) } },
+          data: { ghuruCoins: { increment: earned } },
+          select: { ghuruCoins: true },
+        });
+        await tx.coinTransaction.create({
+          data: {
+            userId: req.user.id,
+            delta: earned,
+            balanceAfter: updatedUser.ghuruCoins,
+            reason: `Booking ${bookingCode} cashback`,
+            bookingId: booking.id,
+          },
         });
       }
 
@@ -285,6 +396,64 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
         link: `/ticket/${bookingCode}`,
       });
     }
+
+    const ua = req.header('user-agent') || '';
+    const device = /mobile|android|iphone/i.test(ua)
+      ? 'MOBILE'
+      : /ipad|tablet/i.test(ua)
+        ? 'TABLET'
+        : 'DESKTOP';
+    const priorBookingsCount = req.user?.id
+      ? await prisma.booking.count({
+          where: { userId: req.user.id, id: { not: createdBooking!.id } },
+        })
+      : 0;
+    const isReturning = priorBookingsCount > 0;
+    const cleanUtmSource = utmSource ? String(utmSource) : 'direct';
+    const cleanUtmCampaign = utmCampaign ? String(utmCampaign) : null;
+    const cleanBannerSlot = bannerSlot ? String(bannerSlot) : null;
+
+    AnalyticsEventModel.insertMany([
+      {
+        stage: 'CHECKOUT_STARTED',
+        eventId: String(event._id),
+        organizerPgId: event.organizerPgId,
+        city: event.city,
+        category: event.category,
+        device,
+        utmSource: cleanUtmSource,
+        utmCampaign: cleanUtmCampaign,
+        bannerSlot: cleanBannerSlot,
+        isReturning,
+        userPgId: req.user?.id,
+      },
+      {
+        stage: 'PAYMENT_ATTEMPTED',
+        eventId: String(event._id),
+        organizerPgId: event.organizerPgId,
+        city: event.city,
+        category: event.category,
+        device,
+        utmSource: cleanUtmSource,
+        utmCampaign: cleanUtmCampaign,
+        bannerSlot: cleanBannerSlot,
+        isReturning,
+        userPgId: req.user?.id,
+      },
+      {
+        stage: 'PAYMENT_SUCCESSFUL',
+        eventId: String(event._id),
+        organizerPgId: event.organizerPgId,
+        city: event.city,
+        category: event.category,
+        device,
+        utmSource: cleanUtmSource,
+        utmCampaign: cleanUtmCampaign,
+        bannerSlot: cleanBannerSlot,
+        isReturning,
+        userPgId: req.user?.id,
+      },
+    ]).catch(() => {});
 
     res.status(201).json({ booking: createdBooking });
   } catch (err) {

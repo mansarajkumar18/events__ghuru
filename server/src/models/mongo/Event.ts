@@ -10,6 +10,8 @@ const TicketTierSchema = new Schema(
     capacity: { type: Number, required: true },
     sold: { type: Number, default: 0 },
     perks: { type: [String], default: [] },
+    saleWindowStart: { type: Date },
+    saleWindowEnd: { type: Date },
     status: {
       type: String,
       enum: ['AVAILABLE', 'FAST_FILLING', 'SOLD_OUT'],
@@ -59,6 +61,8 @@ const EventSchema = new Schema(
     galleryImages: { type: [String], default: [] },
     dateBadge: { type: String, required: true },
     dateDisplay: { type: String, required: true },
+    startAt: { type: Date, index: true },
+    endAt: { type: Date, index: true },
     timeBucket: {
       type: String,
       enum: ['TONIGHT', 'TOMORROW', 'THIS_WEEKEND', 'THIS_MONTH'],
@@ -71,7 +75,16 @@ const EventSchema = new Schema(
     },
     status: {
       type: String,
-      enum: ['DRAFT', 'PENDING_APPROVAL', 'LIVE', 'REJECTED', 'FLAGGED'],
+      enum: [
+        'DRAFT',
+        'PENDING_APPROVAL',
+        'CHANGES_REQUESTED',
+        'SCHEDULED',
+        'LIVE',
+        'REJECTED',
+        'FLAGGED',
+        'CANCELLED',
+      ],
       default: 'LIVE',
       index: true,
     },
@@ -104,10 +117,33 @@ const EventSchema = new Schema(
     sessions: { type: [SessionSchema], default: [] },
     ticketTiers: { type: [TicketTierSchema], default: [] },
     addOns: { type: [AddOnSchema], default: [] },
+    refundPolicy: { type: String, default: 'Free cancellation up to 24 hrs before showtime.' },
+    termsAndConditions: { type: String, default: 'Standard Event Ghuru entry & venue safety terms apply.' },
+    submittedAt: { type: Date, default: Date.now, index: true },
+    publishAt: { type: Date, default: null },
+    reviewedBy: { type: String, default: null },
+    reviewedAt: { type: Date, default: null },
     approvalNotes: { type: String, default: '' },
+    requestedChangesChecklist: {
+      type: [{ item: String, note: String }],
+      default: [],
+    },
+    previousSnapshot: { type: Schema.Types.Mixed, default: null },
+    internalNotes: {
+      type: [{ authorName: String, note: String, createdAt: { type: Date, default: Date.now } }],
+      default: [],
+    },
+    imageModerationStatus: {
+      type: String,
+      enum: ['UNCHECKED', 'PASS', 'FLAGGED'],
+      default: 'UNCHECKED',
+    },
   },
   { timestamps: true }
 );
+
+EventSchema.index({ status: 1, submittedAt: 1 });
+EventSchema.index({ city: 1, category: 1, status: 1 });
 
 export type EventDoc = InferSchemaType<typeof EventSchema>;
 export const EventModel = mongoose.model('Event', EventSchema);

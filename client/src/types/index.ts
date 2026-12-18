@@ -26,6 +26,8 @@ export interface User {
   savedAttendees: Array<{ name: string; email: string; phone: string }>;
   ghuruCoins: number;
   twoFactorEnabled: boolean;
+  adminSubRole?: string | null;
+  permissions?: string[];
   organizerProfile?: OrganizerProfile | null;
 }
 

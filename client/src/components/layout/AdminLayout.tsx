@@ -1,25 +1,67 @@
-import React, { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { apiFetch } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
 
 const ADMIN_NAV = [
-  { to: '/admin/dashboard', icon: 'dashboard', label: 'Dashboard' },
-  { to: '/admin/approvals', icon: 'fact_check', label: 'Approvals' },
-  { to: '/admin/moderation', icon: 'shield', label: 'Moderation' },
-  { to: '/admin/users', icon: 'group', label: 'Users' },
-  { to: '/admin/organizers', icon: 'storefront', label: 'Organizers' },
-  { to: '/admin/payments', icon: 'payments', label: 'Payments' },
-  { to: '/admin/refunds', icon: 'currency_rupee', label: 'Refunds' },
-  { to: '/admin/analytics', icon: 'monitoring', label: 'Analytics' },
-  { to: '/admin/settings', icon: 'settings', label: 'Settings' },
+  { to: '/admin/dashboard', icon: 'dashboard', label: 'Dashboard', perm: 'VIEW_DASHBOARD' },
+  { to: '/admin/approvals', icon: 'fact_check', label: 'Approvals', perm: 'APPROVE_EVENTS' },
+  { to: '/admin/moderation', icon: 'shield', label: 'Moderation', perm: 'MODERATE_CONTENT' },
+  { to: '/admin/users', icon: 'group', label: 'Users', perm: 'MANAGE_USERS' },
+  { to: '/admin/organizers', icon: 'storefront', label: 'Organizers', perm: 'REVIEW_KYC' },
+  { to: '/admin/payments', icon: 'payments', label: 'Payments', perm: 'VIEW_PAYMENTS' },
+  { to: '/admin/refunds', icon: 'currency_rupee', label: 'Refunds', perm: 'PROCESS_REFUNDS' },
+  { to: '/admin/analytics', icon: 'monitoring', label: 'Analytics', perm: 'VIEW_DASHBOARD' },
+  { to: '/admin/settings', icon: 'settings', label: 'Settings', perm: 'MANAGE_SETTINGS' },
 ];
+
+interface AdminNotifResponse {
+  notifications: Array<{
+    _id: string;
+    title: string;
+    message: string;
+    link: string;
+    read: boolean;
+    createdAt: string;
+  }>;
+  anomalies: Array<{
+    id: string;
+    severity: 'WARNING' | 'CRITICAL';
+    title: string;
+    detail: string;
+    href: string;
+  }>;
+}
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifData, setNotifData] = useState<AdminNotifResponse>({ notifications: [], anomalies: [] });
+  const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (!user || user.role !== 'ADMIN') return;
+    apiFetch<AdminNotifResponse>('/admin/notifications')
+      .then(setNotifData)
+      .catch(() => {});
+  }, [user?.id]);
+
+  const unreadCount =
+    notifData.anomalies.length + notifData.notifications.filter((n) => !n.read).length;
+
+  const markRead = async (id: string) => {
+    await apiFetch(`/admin/notifications/${id}/read`, { method: 'PATCH' }).catch(() => {});
+    setNotifData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n._id === id ? { ...n, read: true } : n)),
+    }));
+  };
 
   return (
-    <div className="bg-page-bg text-main-text font-body min-h-screen flex">
+    <div className="bg-page-bg text-main-text font-body min-h-screen flex overflow-x-hidden">
       {/* LEFT SIDEBAR */}
       <aside
         className={`${
@@ -43,6 +85,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             </Link>
             <button
               type="button"
+              aria-label="Close navigation"
               onClick={() => setMobileOpen(false)}
               className="lg:hidden text-purple-light"
             >
@@ -51,7 +94,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           </div>
 
           <nav aria-label="Admin navigation" className="flex flex-col gap-micro">
-            {ADMIN_NAV.map((item) => (
+            {ADMIN_NAV.filter((item) => {
+              if (!user) return true;
+              if (user.adminSubRole === 'SUPER_ADMIN') return true;
+              const perms = user.permissions || [];
+              return perms.includes('*') || perms.includes(item.perm);
+            }).map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -93,49 +141,163 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       {/* MAIN AREA */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="bg-card-surface border-b border-border-line h-[72px] px-md flex items-center justify-between gap-sm sticky top-0 z-30">
-          <div className="flex items-center gap-sm flex-1">
+          <div className="flex items-center gap-sm flex-1 min-w-0">
             <button
               type="button"
+              aria-label="Open navigation"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden w-[44px] h-[44px] rounded-md bg-page-bg border border-border-line inline-flex items-center justify-center"
+              className="lg:hidden w-[44px] h-[44px] rounded-md bg-page-bg border border-border-line inline-flex items-center justify-center shrink-0"
             >
               <span className="material-symbols-outlined">menu</span>
             </button>
-            <div className="flex items-center gap-xs flex-1 max-w-md bg-page-bg border border-border-line rounded-md px-sm h-[44px]">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (searchQuery.trim()) {
+                  navigate(`/admin/users?q=${encodeURIComponent(searchQuery.trim())}`);
+                }
+              }}
+              className="flex items-center gap-xs flex-1 max-w-md bg-page-bg border border-border-line rounded-md px-sm h-[44px]"
+            >
               <span className="material-symbols-outlined text-[20px] text-muted-text">search</span>
               <input
                 type="search"
-                placeholder="Search events, users, txn IDs, organizers..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search users, emails, cities..."
+                aria-label="Search platform users"
                 className="w-full border-0 bg-transparent text-body-md focus:outline-none p-0"
               />
-            </div>
+            </form>
           </div>
-          <div className="flex items-center gap-sm">
-            <span className="hidden sm:inline-flex items-center gap-micro px-sm py-micro rounded-full bg-success/15 text-main-text font-label text-label-sm">
-              <span className="w-2 h-2 rounded-full bg-success" />
-              PROD • IN-SOUTH-1
-            </span>
+
+          <div className="flex items-center gap-sm shrink-0">
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Admin notifications and alerts"
+                onClick={() => setNotifOpen((o) => !o)}
+                className="relative w-[44px] h-[44px] rounded-full bg-page-bg border border-border-line inline-flex items-center justify-center hover:border-electric-purple"
+              >
+                <span className="material-symbols-outlined text-[20px]">notifications</span>
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-vibrant-orange text-deep-navy font-label text-label-sm flex items-center justify-center tabular-nums">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-xs w-80 max-w-[90vw] bg-card-surface border border-border-line rounded-lg shadow-xl p-sm z-50 flex flex-col gap-xs">
+                  <div className="flex items-center justify-between px-xs pb-xs border-b border-border-line">
+                    <span className="font-headline text-label-lg text-main-text">
+                      Admin Alerts &amp; Notices
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNotifOpen(false)}
+                      className="text-muted-text hover:text-main-text"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">close</span>
+                    </button>
+                  </div>
+
+                  {notifData.anomalies.length === 0 && notifData.notifications.length === 0 ? (
+                    <p className="font-body text-label-md text-muted-text p-sm text-center">
+                      No active alerts right now.
+                    </p>
+                  ) : (
+                    <div className="max-h-80 overflow-y-auto flex flex-col gap-xs">
+                      {notifData.anomalies.map((a) => (
+                        <Link
+                          key={a.id}
+                          to={a.href}
+                          onClick={() => setNotifOpen(false)}
+                          className={`p-xs rounded-md border text-left ${
+                            a.severity === 'CRITICAL'
+                              ? 'bg-error/10 border-error/30'
+                              : 'bg-warning/10 border-warning/30'
+                          }`}
+                        >
+                          <p className="font-label text-label-md text-main-text">{a.title}</p>
+                          <p className="font-body text-label-sm text-muted-text">{a.detail}</p>
+                        </Link>
+                      ))}
+                      {notifData.notifications.map((n) => (
+                        <div
+                          key={n._id}
+                          className={`p-xs rounded-md border ${
+                            n.read
+                              ? 'bg-page-bg border-border-line'
+                              : 'bg-purple-light/40 border-electric-purple/30'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-xs">
+                            <Link
+                              to={n.link || '/admin/dashboard'}
+                              onClick={() => setNotifOpen(false)}
+                              className="font-label text-label-md text-main-text hover:underline"
+                            >
+                              {n.title}
+                            </Link>
+                            {!n.read && (
+                              <button
+                                type="button"
+                                onClick={() => markRead(n._id)}
+                                className="font-label text-label-sm text-electric-purple shrink-0"
+                              >
+                                Read
+                              </button>
+                            )}
+                          </div>
+                          <p className="font-body text-label-sm text-muted-text">{n.message}</p>
+                          <p className="font-label text-label-sm text-muted-text tabular-nums">
+                            {formatDateTime(n.createdAt)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <Link
+                    to="/admin/security?tab=notifications"
+                    onClick={() => setNotifOpen(false)}
+                    className="text-center font-label text-label-sm text-electric-purple pt-xs border-t border-border-line hover:underline"
+                  >
+                    Open Full Notification Centre &amp; Health
+                  </Link>
+                </div>
+              )}
+            </div>
+
             <Link
-              to="/admin/approvals"
-              className="w-[44px] h-[44px] rounded-full bg-page-bg border border-border-line inline-flex items-center justify-center"
+              to="/admin/security?tab=audit"
+              className="hidden sm:inline-flex items-center gap-micro px-xs py-micro rounded-md bg-page-bg border border-border-line font-label text-label-sm text-main-text hover:border-electric-purple"
             >
-              <span className="material-symbols-outlined text-[20px]">notifications</span>
+              <span className="material-symbols-outlined text-[16px]">security</span>
+              Audit &amp; Health
             </Link>
-            <div className="flex items-center gap-xs pl-xs border-l border-border-line">
+
+            <Link
+              to="/admin/security?tab=profile"
+              className="flex items-center gap-xs pl-xs border-l border-border-line hover:opacity-80"
+            >
               <span className="w-9 h-9 rounded-full bg-deep-navy text-card-surface font-label text-label-sm inline-flex items-center justify-center">
-                {user?.name?.slice(0, 2).toUpperCase() || 'AR'}
+                {user?.name ? user.name.slice(0, 2).toUpperCase() : 'AD'}
               </span>
               <div className="hidden md:block">
                 <p className="font-label text-label-md text-main-text leading-none">
-                  {user?.name || 'Ananya Rao'}
+                  {user?.name || 'Admin Session'}
                 </p>
-                <p className="font-label text-label-sm text-muted-text">Super Admin</p>
+                <p className="font-label text-label-sm text-muted-text">
+                  {user ? user.adminSubRole || user.role : 'Not signed in'}
+                </p>
               </div>
-            </div>
+            </Link>
           </div>
         </header>
 
-        <main className="flex-1 p-md md:p-lg max-w-container-max w-full mx-auto flex flex-col gap-lg">
+        <main className="flex-1 p-sm md:p-lg max-w-container-max w-full mx-auto flex flex-col gap-lg min-w-0">
           {children}
         </main>
       </div>

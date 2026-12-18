@@ -45,7 +45,10 @@ import { OrganizerManagementPage } from './pages/admin/OrganizerManagementPage';
 import { PaymentsMonitoringPage } from './pages/admin/PaymentsMonitoringPage';
 import { RefundManagementPage } from './pages/admin/RefundManagementPage';
 import { ReportsAnalyticsPage } from './pages/admin/ReportsAnalyticsPage';
+import { ReportsBuilderPage } from './pages/admin/ReportsBuilderPage';
 import { PlatformSettingsPage } from './pages/admin/PlatformSettingsPage';
+import { AdminSecurityAuditPage } from './pages/admin/AdminSecurityAuditPage';
+import { PayoutsMonitoringPage } from './pages/admin/PayoutsMonitoringPage';
 
 export default function App() {
   return (
@@ -93,9 +96,12 @@ export default function App() {
               <Route path="/admin/users" element={<UserManagementPage />} />
               <Route path="/admin/organizers" element={<OrganizerManagementPage />} />
               <Route path="/admin/payments" element={<PaymentsMonitoringPage />} />
+              <Route path="/admin/payouts" element={<PayoutsMonitoringPage />} />
               <Route path="/admin/refunds" element={<RefundManagementPage />} />
               <Route path="/admin/analytics" element={<ReportsAnalyticsPage />} />
+              <Route path="/admin/reports" element={<ReportsBuilderPage />} />
               <Route path="/admin/settings" element={<PlatformSettingsPage />} />
+              <Route path="/admin/security" element={<AdminSecurityAuditPage />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

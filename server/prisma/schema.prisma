@@ -24,6 +24,23 @@ enum KycStatus {
   REJECTED
 }
 
+enum KycDocStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REUPLOAD_REQUIRED
+}
+
+enum KycDocType {
+  PAN
+  GSTIN
+  BUSINESS_REGISTRATION
+  ADDRESS_PROOF
+  BANK_PROOF
+  AUTHORISED_PERSON_ID
+  SIGNED_AGREEMENT
+}
+
 enum BookingStatus {
   CONFIRMED
   PENDING
@@ -56,12 +73,33 @@ enum RefundStatus {
   APPROVED
   PROCESSED
   REJECTED
+  FAILED
 }
 
 enum PayoutStatus {
   SCHEDULED
   PROCESSING
   PAID
+  ON_HOLD
+  FAILED
+}
+
+enum ReconciliationStatus {
+  MATCHED
+  PAID_AT_RAZORPAY_ORDER_PENDING
+  WEBHOOK_MISSED
+  AMOUNT_MISMATCH
+  DUPLICATE_PAYMENT
+  DISPUTED
+  RESOLVED
+}
+
+enum DisputeStatus {
+  NONE
+  OPEN
+  UNDER_REVIEW
+  WON
+  LOST
 }
 
 enum DiscountType {
@@ -81,8 +119,24 @@ model User {
   interests        String[]           @default([])
   savedAttendees   Json               @default("[]")
   ghuruCoins       Int                @default(100)
-  twoFactorEnabled Boolean            @default(false)
-  twoFactorSecret  String?
+  twoFactorEnabled        Boolean            @default(false)
+  twoFactorSecret         String?
+  twoFactorRecoveryHashes String[]           @default([])
+  failedLoginAttempts     Int                @default(0)
+  lockedUntil             DateTime?
+  avatarUrl               String?
+  adminNotifPrefs         Json               @default("{\"emailCritical\":true,\"whatsappCritical\":false,\"digestFrequency\":\"REALTIME\"}")
+  adminSubRole            String?            @default("SUPER_ADMIN")
+  adminPermissions String[]           @default([])
+  signupSource     String             @default("WEB_DIRECT")
+  emailVerified    Boolean            @default(false)
+  phoneVerified    Boolean            @default(false)
+  marketingOptIn   Boolean            @default(true)
+  suspendedUntil   DateTime?
+  suspensionReason String?
+  flaggedForReview Boolean            @default(false)
+  flagReason       String?
+  tokenVersion     Int                @default(1)
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
@@ -91,27 +145,94 @@ model User {
   payments         Payment[]
   refunds          Refund[]
   wishlistItems    WishlistItem[]
+  sessions         UserSession[]
+  notes            UserNote[]
+  coinTransactions CoinTransaction[]
+
+  @@index([role, status])
+  @@index([createdAt])
+  @@index([city, status])
+  @@index([flaggedForReview])
 }
 
 model OrganizerProfile {
-  id               String       @id @default(cuid())
-  userId           String       @unique
-  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  brandName        String
-  legalName        String
-  gstin            String?
-  pan              String?
-  bankName         String?
-  bankAccountLast4 String?
-  ifsc             String?
-  kycStatus        KycStatus    @default(PENDING)
-  kycNotes         String?
-  commissionRate   Float        @default(8.0)
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  id                  String                 @id @default(cuid())
+  userId              String                 @unique
+  user                User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brandName           String
+  legalName           String
+  city                String                 @default("Chennai")
+  categoryFocus       String?
+  businessType        String                 @default("PRIVATE_LIMITED")
+  address             String?
+  gstin               String?
+  pan                 String?
+  bankName            String?
+  bankHolderName      String?
+  bankAccountNumber   String?
+  bankAccountLast4    String?
+  ifsc                String?
+  bankVerified        Boolean                @default(false)
+  payoutHoldUntil     DateTime?
+  bankChangeAlert     Boolean                @default(false)
+  kycStatus           KycStatus              @default(PENDING)
+  kycNotes            String?
+  kycExpiresAt        DateTime?
+  status              AccountStatus          @default(ACTIVE)
+  suspendedReason     String?
+  featuredBadge       Boolean                @default(false)
+  commissionRate          Float                  @default(8.0)
+  customCommissionOverride Boolean               @default(false)
+  submittedAt             DateTime               @default(now())
+  previousKycSnapshot Json?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
 
-  payouts          Payout[]
-  promoCodes       PromoCode[]
+  payouts             Payout[]
+  promoCodes          PromoCode[]
+  documents           OrganizerKycDocument[]
+  notes               OrganizerNote[]
+  ledgerEntries       OrganizerLedgerEntry[]
+
+  @@index([kycStatus, submittedAt])
+  @@index([status])
+  @@index([city])
+}
+
+model OrganizerKycDocument {
+  id                  String       @id @default(cuid())
+  organizerId         String
+  organizer           OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  docType             KycDocType
+  label               String
+  documentNumber      String?
+  fileName            String
+  mimeType            String       @default("image/svg+xml")
+  storageKey          String
+  contentBase64       String?
+  status              KycDocStatus @default(PENDING)
+  rejectionReason     String?
+  expiresAt           DateTime?
+  reviewedBy          String?
+  reviewedAt          DateTime?
+  previousVersionJson Json?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@unique([organizerId, docType])
+  @@index([status])
+}
+
+model OrganizerNote {
+  id            String           @id @default(cuid())
+  organizerId   String
+  organizer     OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  authorAdminId String?
+  authorName    String
+  note          String
+  createdAt     DateTime         @default(now())
+
+  @@index([organizerId, createdAt])
 }
 
 model Booking {
@@ -120,6 +241,7 @@ model Booking {
   userId            String?
   user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   eventMongoId      String
+  organizerPgId     String?
   eventTitle        String
   city              String
   venueName         String
@@ -132,6 +254,11 @@ model Booking {
   discountInr       Int           @default(0)
   totalInr          Int
   promoCode         String?
+  utmSource         String?
+  utmCampaign       String?
+  bannerSlot        String?
+  commissionRateApplied Float   @default(8.0)
+  commissionInr         Int     @default(0)
   attendeeName      String
   attendeeEmail     String
   attendeePhone     String
@@ -148,6 +275,9 @@ model Booking {
   @@index([userId])
   @@index([eventMongoId])
   @@index([status])
+  @@index([createdAt])
+  @@index([city, createdAt])
+  @@index([organizerPgId, createdAt])
 }
 
 model Ticket {
@@ -166,58 +296,152 @@ model Ticket {
   createdAt   DateTime     @default(now())
 
   @@index([bookingId])
+  @@index([status, createdAt])
 }
 
 model Payment {
-  id        String        @id @default(cuid())
-  bookingId String
-  booking   Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  userId    String?
-  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  txnRef    String        @unique
-  method    PaymentMethod
-  provider  String
-  amountInr Int
-  status    PaymentStatus @default(CAPTURED)
-  paidAt    DateTime      @default(now())
+  id                   String               @id @default(cuid())
+  bookingId            String
+  booking              Booking              @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  userId               String?
+  user                 User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  txnRef               String               @unique
+  razorpayOrderId      String?
+  razorpayPaymentId    String?
+  utrReference         String?
+  method               PaymentMethod
+  provider             String
+  bankCode             String?
+  amountInr            Int
+  status               PaymentStatus        @default(CAPTURED)
+  failureCode          String?
+  failureReason        String?
+  plainFailureReason   String?
+  attemptNumber        Int                  @default(1)
+  retryOfPaymentId     String?
+  webhookConfirmedAt   DateTime?
+  reconciliationStatus ReconciliationStatus @default(MATCHED)
+  reconciliationNotes  String?
+  reconciledAt         DateTime?
+  disputeStatus        DisputeStatus        @default(NONE)
+  disputeReason        String?
+  disputeAmountInr     Int?
+  disputeEvidenceDueAt DateTime?
+  paidAt               DateTime             @default(now())
 
-  refunds   Refund[]
+  refunds              Refund[]
 
   @@index([bookingId])
   @@index([status])
+  @@index([paidAt])
+  @@index([status, paidAt])
+  @@index([razorpayOrderId])
+  @@index([razorpayPaymentId])
+  @@index([utrReference])
+  @@index([method, status, paidAt])
+  @@index([reconciliationStatus, paidAt])
+  @@index([failureCode])
+  @@index([disputeStatus, disputeEvidenceDueAt])
 }
 
 model Refund {
-  id             String       @id @default(cuid())
-  bookingId      String
-  booking        Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  paymentId      String
-  payment        Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  userId         String?
-  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
-  amountInr      Int
-  reason         String
-  policyEligible Boolean      @default(true)
-  status         RefundStatus @default(PENDING)
-  adminNotes     String?
-  requestedAt    DateTime     @default(now())
-  processedAt    DateTime?
+  id                      String       @id @default(cuid())
+  bookingId               String
+  booking                 Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  paymentId               String
+  payment                 Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  userId                  String?
+  user                    User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  amountInr               Int
+  reason                  String
+  policyCategory          String       @default("CUSTOMER_WINDOW")
+  policyEligible          Boolean      @default(true)
+  refundMethod            String       @default("ORIGINAL_PAYMENT")
+  customerConsentedWallet Boolean      @default(false)
+  status                  RefundStatus @default(PENDING)
+  adminNotes              String?
+  razorpayRefundId        String?      @unique
+  idempotencyKey          String?      @unique
+  gatewayStatus           String?
+  gatewayFailureReason    String?
+  ticketRefundInr         Int          @default(0)
+  convenienceFeeRefundInr Int          @default(0)
+  gstReversedInr          Int          @default(0)
+  commissionReversedInr   Int          @default(0)
+  organizerBearInr        Int          @default(0)
+  platformBearInr         Int          @default(0)
+  requiresSecondApproval  Boolean      @default(false)
+  firstApprovedById       String?
+  firstApprovedByName     String?
+  firstApprovedAt         DateTime?
+  secondApprovedById      String?
+  secondApprovedByName    String?
+  secondApprovedAt        DateTime?
+  bulkBatchId             String?
+  requestedAt             DateTime     @default(now())
+  initiatedAt             DateTime?
+  processedAt             DateTime?
+  creditedAt              DateTime?
 
   @@index([status])
+  @@index([requestedAt])
+  @@index([processedAt])
+  @@index([razorpayRefundId])
+  @@index([bulkBatchId])
+  @@index([requiresSecondApproval, status])
 }
 
-model Payout {
+model OrganizerLedgerEntry {
   id          String           @id @default(cuid())
   organizerId String
   organizer   OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Cascade)
-  payoutRef   String           @unique
+  entryType   String
+  refundId    String?
+  bookingId   String?
   amountInr   Int
-  periodLabel String
-  status      PayoutStatus     @default(SCHEDULED)
-  settledAt   DateTime?
+  description String
   createdAt   DateTime         @default(now())
 
+  @@index([organizerId, createdAt])
+  @@index([refundId])
+}
+
+model Payout {
+  id                  String           @id @default(cuid())
+  organizerId         String
+  organizer           OrganizerProfile @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  payoutRef           String           @unique
+  batchId             String?
+  amountInr           Int
+  grossSalesInr       Int              @default(0)
+  commissionInr       Int              @default(0)
+  gstOnCommissionInr  Int              @default(0)
+  refundDeductionInr  Int              @default(0)
+  disputeDeductionInr Int              @default(0)
+  tdsInr              Int              @default(0)
+  carryForwardInr     Int              @default(0)
+  periodLabel         String
+  status              PayoutStatus     @default(SCHEDULED)
+  transferMode        String           @default("MANUAL_BANK_FILE")
+  razorpayPayoutId    String?          @unique
+  idempotencyKey      String?          @unique
+  utr                 String?
+  holdReason          String?
+  failureReason       String?
+  approvedByMakerId   String?
+  approvedByMakerName String?
+  approvedByCheckerId String?
+  approvedByCheckerName String?
+  releasedByName      String?
+  releasedAt          DateTime?
+  breakdownJson       Json?
+  settledAt           DateTime?
+  createdAt           DateTime         @default(now())
+
   @@index([organizerId])
+  @@index([status, createdAt])
+  @@index([batchId])
+  @@index([utr])
 }
 
 model WishlistItem {
@@ -239,10 +463,161 @@ model PromoCode {
   discountType   DiscountType     @default(PERCENT)
   discountValue  Int
   maxDiscountInr Int?
-  minOrderInr    Int              @default(0)
-  usageLimit     Int              @default(500)
-  usedCount      Int              @default(0)
-  active         Boolean          @default(true)
-  expiresAt      DateTime?
-  createdAt      DateTime         @default(now())
+  minOrderInr           Int               @default(0)
+  usageLimit            Int               @default(500)
+  perUserLimit          Int               @default(1)
+  usedCount             Int               @default(0)
+  applicableCategory    String?
+  applicableOrganizerId String?
+  startsAt              DateTime?
+  active                Boolean           @default(true)
+  expiresAt             DateTime?
+  notes                 String?
+  createdAt             DateTime          @default(now())
+}
+
+model AdminAuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  actorEmail  String
+  actorName   String
+  actorRole   String
+  action      String
+  targetType  String
+  targetId    String?
+  beforeJson  Json?
+  afterJson   Json?
+  reason      String?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([targetType, targetId])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+model WebhookEvent {
+  id                String    @id @default(cuid())
+  provider          String    @default("RAZORPAY")
+  eventId           String    @unique
+  eventType         String
+  status            String    @default("RECEIVED")
+  paymentId         String?
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  bookingCode       String?
+  signatureVerified Boolean   @default(false)
+  payloadJson       Json?
+  errorMessage      String?
+  receivedAt        DateTime  @default(now())
+  processedAt       DateTime?
+
+  @@index([provider, receivedAt])
+  @@index([status, receivedAt])
+  @@index([razorpayOrderId])
+  @@index([razorpayPaymentId])
+  @@index([eventType, receivedAt])
+}
+
+model UserSession {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceLabel String
+  ipAddress   String?
+  userAgent   String?
+  lastSeenAt  DateTime  @default(now())
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, revokedAt])
+  @@index([ipAddress, userAgent])
+}
+
+model UserNote {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authorAdminId String?
+  authorName    String
+  note          String
+  createdAt     DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model CoinTransaction {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  delta        Int
+  balanceAfter Int
+  reason       String
+  bookingId    String?
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model SavedAdminFilter {
+  id          String   @id @default(cuid())
+  adminUserId String
+  scope       String   @default("USERS")
+  name        String
+  queryJson   Json
+  createdAt   DateTime @default(now())
+
+  @@index([adminUserId, scope])
+}
+
+model AdminCommunicationLog {
+  id                 String   @id @default(cuid())
+  adminUserId        String?
+  adminName          String
+  targetScope        String
+  targetUserId       String?
+  filterJson         Json?
+  templateKey        String
+  subject            String
+  body               String
+  channel            String   @default("IN_APP")
+  recipientCount     Int      @default(0)
+  skippedOptOutCount Int      @default(0)
+  createdAt          DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model AdminInvite {
+  id            String    @id @default(cuid())
+  email         String
+  name          String
+  adminSubRole  String
+  permissions   String[]  @default([])
+  tokenHash     String    @unique
+  invitedById   String?
+  invitedByName String
+  expiresAt     DateTime
+  acceptedAt    DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([email])
+  @@index([expiresAt])
+}
+
+model SystemIncident {
+  id         String    @id @default(cuid())
+  serviceKey String
+  severity   String
+  title      String
+  detail     String
+  status     String    @default("OPEN")
+  startedAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([status, startedAt])
+  @@index([serviceKey])
 }

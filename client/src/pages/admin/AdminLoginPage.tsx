@@ -10,6 +10,8 @@ export function AdminLoginPage() {
   const [email, setEmail] = useState('admin@eventghuru.in');
   const [password, setPassword] = useState('admin123');
   const [totpCode, setTotpCode] = useState('482910');
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +22,11 @@ export function AdminLoginPage() {
     try {
       const res = await apiFetch<{ token: string; user: User }>('/auth/admin-login', {
         method: 'POST',
-        body: JSON.stringify({ email, password, totpCode }),
+        body: JSON.stringify(
+          useRecovery
+            ? { email, password, recoveryCode }
+            : { email, password, totpCode }
+        ),
       });
       loginWithToken(res.token, res.user);
       navigate('/admin/dashboard');
@@ -74,17 +80,39 @@ export function AdminLoginPage() {
             />
           </label>
           <label className="flex flex-col gap-micro">
-            <span className="font-label text-label-md text-purple-light">
-              6-Digit Authenticator Code (Demo: 482910)
-            </span>
-            <input
-              required
-              type="text"
-              maxLength={6}
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value)}
-              className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-price tracking-widest text-center text-title-md tabular-nums"
-            />
+            <div className="flex justify-between items-center">
+              <span className="font-label text-label-md text-purple-light">
+                {useRecovery
+                  ? 'Single-Use Recovery Code'
+                  : '6-Digit Authenticator Code (Demo: 482910)'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setUseRecovery((v) => !v)}
+                className="text-xs text-vibrant-orange hover:underline"
+              >
+                {useRecovery ? 'Use 6-Digit TOTP' : 'Use Recovery Code'}
+              </button>
+            </div>
+            {useRecovery ? (
+              <input
+                required
+                type="text"
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value)}
+                placeholder="XXXX-XXXX"
+                className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-price tracking-widest text-center text-title-md uppercase"
+              />
+            ) : (
+              <input
+                required
+                type="text"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-price tracking-widest text-center text-title-md tabular-nums"
+              />
+            )}
           </label>
 
           <button

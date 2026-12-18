@@ -4,6 +4,11 @@ import { authenticate, type AuthRequest } from '../middleware/auth.js';
 import { EventModel } from '../models/mongo/Event.js';
 import { NotificationModel } from '../models/mongo/Notification.js';
 import { ReviewModel } from '../models/mongo/Review.js';
+import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
+import {
+  recalculateEventRating,
+  scanReviewTextForFlags,
+} from '../services/moderationService.js';
 
 const router = Router();
 
@@ -129,7 +134,11 @@ router.get('/reviews', async (req, res, next) => {
     const { eventId } = req.query;
     const filter: Record<string, unknown> = { moderationStatus: 'PUBLISHED' };
     if (eventId) filter.eventId = eventId;
-    const reviews = await ReviewModel.find(filter).sort({ createdAt: -1 }).limit(30).lean();
+    const raw = await ReviewModel.find(filter).sort({ createdAt: -1 }).limit(30).lean();
+    const reviews = raw.map((r) => ({
+      ...r,
+      organizerReply: r.organizerReplyHidden ? undefined : r.organizerReply,
+    }));
     res.json({ reviews });
   } catch (err) {
     next(err);
@@ -150,26 +159,121 @@ router.post('/reviews', authenticate, async (req: AuthRequest, res, next) => {
       return;
     }
 
+    // Phase 7 rule: verified-booking-only reviews enforced server-side
+    const verifiedBooking = await prisma.booking.findFirst({
+      where: {
+        userId: req.user!.id,
+        eventMongoId: String(event._id),
+        status: 'CONFIRMED',
+      },
+      select: { id: true },
+    });
+    if (!verifiedBooking) {
+      res.status(403).json({
+        error: 'Only customers with a confirmed booking for this event can submit a review.',
+      });
+      return;
+    }
+
+    const scan = scanReviewTextForFlags(`${title || ''} ${comment}`);
     const review = await ReviewModel.create({
       eventId: event._id,
       eventTitle: event.title,
       userPgId: req.user!.id,
       userName: req.user!.name,
+      verifiedBookingId: verifiedBooking.id,
       rating: Math.min(5, Math.max(1, Number(rating))),
       title: title || '',
       comment: String(comment),
       tags: Array.isArray(tags) ? tags : [],
+      moderationStatus: scan.flagged ? 'FLAGGED' : 'PUBLISHED',
+      autoFlagReasons: scan.reasons,
     });
 
-    const newCount = event.ratingCount + 1;
-    const newAvg = Number(
-      (((event.ratingAvg * event.ratingCount) + Number(rating)) / newCount).toFixed(1)
-    );
-    event.ratingCount = newCount;
-    event.ratingAvg = newAvg;
-    await event.save();
+    if (scan.flagged) {
+      await ModerationReportModel.create({
+        targetType: 'REVIEW',
+        targetId: String(review._id),
+        targetTitle: `Auto-flagged review on ${event.title}`,
+        targetOwnerId: req.user!.id,
+        organizerName: event.organizerName,
+        city: event.city,
+        category: event.category,
+        reason: scan.reasons.join('; '),
+        details: String(comment),
+        targetSnapshot: { comment: String(comment), rating: review.rating },
+        reporterPgId: 'SYSTEM_AUTOMOD',
+        reporterName: 'Auto-Moderation Filter',
+        severity: 'MEDIUM',
+        status: 'OPEN',
+      });
+    }
 
-    res.status(201).json({ review });
+    const updatedRating = await recalculateEventRating(event._id);
+    res.status(201).json({ review, flaggedForModeration: scan.flagged, ...updatedRating });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/reports', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const { targetType, targetId, targetTitle, organizerName, city, category, reason, details } =
+      req.body;
+    const validTypes = ['EVENT', 'REVIEW', 'ORGANIZER', 'USER', 'IMAGE'];
+    if (!targetType || !validTypes.includes(String(targetType)) || !targetId || !reason) {
+      res.status(400).json({ error: 'targetType, targetId, and reason are required' });
+      return;
+    }
+    const report = await ModerationReportModel.create({
+      targetType: String(targetType),
+      targetId: String(targetId),
+      targetTitle: String(targetTitle || `${targetType} #${targetId}`),
+      organizerName: organizerName ? String(organizerName) : '',
+      city: city ? String(city) : '',
+      category: category ? String(category) : '',
+      reason: String(reason).trim(),
+      details: details ? String(details).trim() : '',
+      reporterPgId: req.user!.id,
+      reporterName: req.user!.name,
+      severity: String(targetType) === 'IMAGE' || String(targetType) === 'ORGANIZER' ? 'HIGH' : 'MEDIUM',
+      status: 'OPEN',
+    });
+    res.status(201).json({ report });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/appeals', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const { reportId, message } = req.body;
+    if (!reportId || !message || !String(message).trim()) {
+      res.status(400).json({ error: 'reportId and appeal message are required' });
+      return;
+    }
+    const report = await ModerationReportModel.findById(String(reportId));
+    if (!report) {
+      res.status(404).json({ error: 'Moderation report not found' });
+      return;
+    }
+    report.appealStatus = 'PENDING';
+    report.appealMessage = String(message).trim();
+    report.appealedAt = new Date();
+    report.status = 'APPEALED';
+    await report.save();
+
+    await NotificationModel.create({
+      userPgId: 'ADMIN',
+      roleScope: 'ADMIN',
+      type: 'SYSTEM',
+      title: `Moderation Appeal Submitted: ${report.targetTitle}`,
+      message: `${req.user!.name} appealed moderation action: ${report.appealMessage}`,
+      actionLabel: 'Review Appeal',
+      link: '/admin/moderation?status=APPEALED',
+    });
+
+    res.json({ report });
   } catch (err) {
     next(err);
   }

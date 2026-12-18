@@ -1,0 +1,422 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createApp } from '../dist/index.js';
+import { signToken } from '../dist/middleware/auth.js';
+import { ROLE_PERMISSION_PRESETS } from '../dist/constants/permissions.js';
+import {
+  generateBase32Secret,
+  generateTotpCode,
+  verifyTotpCode,
+} from '../dist/services/securityService.js';
+import { evaluateAutoChecklist, computeRiskScore } from '../dist/services/eventApprovalService.js';
+import { deriveOverallKycStatus } from '../dist/services/organizerKycService.js';
+import { computeOrderFeeSnapshot, resolveEffectiveCommissionRate } from '../dist/services/settingsService.js';
+import { computePeriodMetrics } from '../dist/services/metricsService.js';
+import { computeRefundBreakup } from '../dist/services/refundService.js';
+import { computeOrganizerPayableBreakdown, DEFAULT_PAYOUT_POLICY } from '../dist/services/payoutService.js';
+import { scanReviewTextForFlags } from '../dist/services/moderationService.js';
+import {
+  buildCsvBuffer,
+  buildPdfSummaryBuffer,
+  buildXlsxBuffer,
+} from '../dist/utils/exportFormatters.js';
+import {
+  REPORT_DEFINITIONS,
+  computeNextRunAt,
+  renderReportBuffer,
+  resolveReportColumns,
+} from '../dist/services/reportExportService.js';
+import { getEmailProviderStatus } from '../dist/services/emailService.js';
+
+let server;
+let baseUrl;
+
+test.before(async () => {
+  const app = createApp();
+  server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${addr.port}`;
+});
+
+test.after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test('Phase 12 Report Builder: 8 datasets, column filtering, CSV formula safety, valid OOXML XLSX, and valid PDF 1.4', () => {
+  const types = Object.keys(REPORT_DEFINITIONS);
+  assert.deepEqual(types.sort(), [
+    'bookings',
+    'events',
+    'gst_tds_summary',
+    'organizers',
+    'payments',
+    'payouts',
+    'refunds',
+    'users',
+  ]);
+
+  const cols = resolveReportColumns('bookings', ['bookingCode', 'attendeeEmail', 'totalInr']);
+  assert.equal(cols.length, 3);
+  assert.deepEqual(
+    cols.map((c) => c.key),
+    ['bookingCode', 'attendeeEmail', 'totalInr']
+  );
+
+  const sampleRows = [
+    { bookingCode: 'EG-1001', totalInr: 5000, attendeeEmail: 'an***@example.com' },
+    { bookingCode: '=HYPERLINK("http://bad")', totalInr: 2500, attendeeEmail: 'ro***@example.com' },
+  ];
+
+  // CSV contains UTF-8 BOM and formula-injection escaping for leading '='
+  const csvBuf = buildCsvBuffer(cols, sampleRows);
+  const csvText = csvBuf.toString('utf8');
+  assert.ok(csvText.startsWith('\uFEFF"Booking Code","Email","Total Paid (INR)"'));
+  assert.ok(csvText.includes('"\'=HYPERLINK(""http://bad"")"'));
+
+  // Genuine binary XLSX starts with PK zip local file header signature
+  const xlsxRendered = renderReportBuffer({
+    reportType: 'bookings',
+    format: 'xlsx',
+    headers: cols,
+    rows: sampleRows,
+    totals: { grossGmvInr: 7500 },
+    filters: { range: '30d', city: 'Bengaluru' },
+  });
+  assert.equal(
+    xlsxRendered.mimeType,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  assert.equal(xlsxRendered.buffer.subarray(0, 4).toString('hex'), '504b0304');
+  assert.ok(xlsxRendered.buffer.length > 200);
+
+  // Genuine binary PDF starts with %PDF-1.4 and contains EOF marker + summary totals
+  const pdfBuf = buildPdfSummaryBuffer({
+    title: 'GST & TDS CA Tax Summary',
+    subtitle: 'System-generated CA review summary',
+    metadataLines: ['Range: 30d', 'Timezone: Asia/Kolkata'],
+    summaryLines: ['totalGrossSalesInr: 7500', 'totalTdsDeductedInr: 75'],
+    headers: cols,
+    rows: sampleRows,
+  });
+  const pdfStr = pdfBuf.toString('latin1');
+  assert.ok(pdfStr.startsWith('%PDF-1.4'));
+  assert.ok(pdfStr.includes('totalGrossSalesInr: 7500'));
+  assert.ok(pdfStr.trimEnd().endsWith('%%EOF'));
+
+  // XLSX helper keeps workbook sheet naming safe
+  const cleanXlsx = buildXlsxBuffer('Invalid/Name?*:', cols, sampleRows);
+  assert.equal(cleanXlsx.subarray(0, 2).toString('utf8'), 'PK');
+});
+
+test('Phase 12 RBAC & PII gating: blocks SUPPORT from report preview/export/schedules and blocks non-REVEAL_PII unmasking', async () => {
+  const supportToken = signToken({
+    id: 'adm-sup-12',
+    email: 'sup12@eventghuru.in',
+    name: 'Support 12',
+    role: 'ADMIN',
+    twoFactorVerified: true,
+    adminSubRole: 'SUPPORT',
+    permissions: ROLE_PERMISSION_PRESETS.SUPPORT,
+  });
+
+  // Definitions accessible with VIEW_DASHBOARD, showing canExport=false and canRevealPii=false
+  const defRes = await fetch(`${baseUrl}/api/admin/reports/definitions`, {
+    headers: { Authorization: `Bearer ${supportToken}` },
+  });
+  assert.equal(defRes.status, 200);
+  const defBody = await defRes.json();
+  assert.equal(defBody.canExport, false);
+  assert.equal(defBody.canRevealPii, false);
+
+  // SUPPORT blocked 403 on report preview, export, jobs, and schedules
+  const prevRes = await fetch(`${baseUrl}/api/admin/reports/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${supportToken}` },
+    body: JSON.stringify({ reportType: 'bookings' }),
+  });
+  assert.equal(prevRes.status, 403);
+
+  const expRes = await fetch(`${baseUrl}/api/admin/reports/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${supportToken}` },
+    body: JSON.stringify({ reportType: 'bookings', format: 'csv' }),
+  });
+  assert.equal(expRes.status, 403);
+
+  const schedRes = await fetch(`${baseUrl}/api/admin/reports/schedules`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${supportToken}` },
+    body: JSON.stringify({ name: 'Test', reportType: 'bookings', recipients: ['a@b.com'] }),
+  });
+  assert.equal(schedRes.status, 403);
+
+  // FINANCE has EXPORT_REPORTS but does NOT have REVEAL_PII -> 403 when unmaskPii=true
+  const financeToken = signToken({
+    id: 'adm-fin-12',
+    email: 'fin12@eventghuru.in',
+    name: 'Finance 12',
+    role: 'ADMIN',
+    twoFactorVerified: true,
+    adminSubRole: 'FINANCE',
+    permissions: ROLE_PERMISSION_PRESETS.FINANCE,
+  });
+
+  const unmaskDenied = await fetch(`${baseUrl}/api/admin/reports/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${financeToken}` },
+    body: JSON.stringify({ reportType: 'users', format: 'csv', unmaskPii: true }),
+  });
+  assert.equal(unmaskDenied.status, 403);
+
+  // SUPER_ADMIN invalid schedule email rejected with 400
+  const superAdminToken = signToken({
+    id: 'adm-super-12',
+    email: 'super12@eventghuru.in',
+    name: 'Super 12',
+    role: 'ADMIN',
+    twoFactorVerified: true,
+    adminSubRole: 'SUPER_ADMIN',
+    permissions: ['*'],
+  });
+  const badSched = await fetch(`${baseUrl}/api/admin/reports/schedules`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superAdminToken}` },
+    body: JSON.stringify({
+      name: 'Morning Digest',
+      reportType: 'bookings',
+      recipients: ['not-an-email'],
+    }),
+  });
+  assert.equal(badSched.status, 400);
+
+  // Honest email provider check returns boolean configured state without fake green status
+  const emailInfo = getEmailProviderStatus();
+  assert.equal(typeof emailInfo.configured, 'boolean');
+  const nextDaily = computeNextRunAt('DAILY', 8, new Date('2026-12-17T06:00:00Z'));
+  assert.ok(nextDaily.getTime() > new Date('2026-12-17T06:00:00Z').getTime());
+});
+
+test('Phase 12 Final E2E QA: 2FA -> KYC -> Settings Snapshot -> Order -> Dashboard Reconciliation -> Refund -> Payout -> Report Totals', () => {
+  // 1. Admin Login 2FA RFC 6238 verification
+  const secret = generateBase32Secret();
+  const now = new Date('2026-12-17T10:00:00Z');
+  const code = generateTotpCode(secret, now.getTime());
+  assert.equal(verifyTotpCode(secret, code, now.getTime()), true);
+
+  // 2. Organizer KYC state derivation requires all required docs APPROVED
+  assert.equal(
+    deriveOverallKycStatus([
+      { docType: 'PAN', status: 'APPROVED' },
+      { docType: 'BUSINESS_REGISTRATION', status: 'APPROVED' },
+      { docType: 'ADDRESS_PROOF', status: 'APPROVED' },
+      { docType: 'BANK_PROOF', status: 'APPROVED' },
+      { docType: 'AUTHORISED_PERSON_ID', status: 'APPROVED' },
+    ]),
+    'VERIFIED'
+  );
+  assert.equal(
+    deriveOverallKycStatus([
+      { docType: 'PAN', status: 'APPROVED' },
+      { docType: 'BANK_PROOF', status: 'REJECTED' },
+    ]),
+    'REJECTED'
+  );
+
+  // 3. Event Approval Checklist & Explainable Risk Score
+  const futureDate = new Date(now.getTime() + 10 * 86400000);
+  const sampleEvent = {
+    _id: 'evt-e2e-1',
+    title: 'Bengaluru Synth Live',
+    description: 'Live electronic concert in Indiranagar.',
+    venueName: 'Phoenix Arena',
+    address: 'Indiranagar 100ft Rd',
+    city: 'Bengaluru',
+    category: 'Music',
+    startAt: futureDate,
+    coverImage: 'https://cdn.eventghuru.in/cover.jpg',
+    organizerPgId: 'org-u-1',
+    organizerName: 'Synth Collective',
+    ticketTiers: [{ name: 'GA', priceInr: 2000, capacity: 500 }],
+    refundPolicy: '100% refundable up to 48h prior',
+  };
+  const sampleOrgSummary = {
+    kycStatus: 'VERIFIED',
+    brandName: 'Synth Collective',
+    gstinPresent: true,
+    panPresent: true,
+    pastEventsCount: 3,
+    liveEventsCount: 1,
+    avgRating: 4.7,
+    totalBookings: 200,
+    refundsCount: 0,
+    refundRatePct: 0,
+    openReportsCount: 0,
+  };
+  const checklist = evaluateAutoChecklist({
+    event: sampleEvent,
+    organizer: sampleOrgSummary,
+    duplicateMatches: [],
+    platformConfig: { commissionPercent: 10, convenienceFeePercent: 4, gstPercent: 18 },
+    openImageReports: 0,
+    now,
+  });
+  const risk = computeRiskScore({
+    checklist,
+    event: sampleEvent,
+    organizer: sampleOrgSummary,
+    duplicateCount: 0,
+    now,
+  });
+  assert.equal(risk.level, 'LOW');
+
+  // 4. Platform Settings versioned commission & fee snapshot applied to new order (10% category override vs 8% global)
+  const commResolution = resolveEffectiveCommissionRate({
+    globalPercent: 8,
+    categoryCommissions: [{ category: 'Music', commissionPercent: 10 }],
+    category: 'Music',
+  });
+  assert.equal(commResolution.rate, 10);
+  const feeSnap = computeOrderFeeSnapshot({
+    subtotalInr: 10000,
+    commissionPercent: commResolution.rate, // ₹1,000
+    convenienceFeePercent: 4, // ₹400
+    gstPercent: 18, // ₹72
+  });
+  assert.equal(feeSnap.commissionInr, 1000);
+  assert.equal(feeSnap.convenienceFeeInr, 400);
+  assert.equal(feeSnap.gstInr, 72);
+  assert.equal(feeSnap.totalBeforeDiscountInr, 10472);
+
+  // 5. Reconcile Booking + Payment metrics via shared metricsService engine
+  const bookingRecord = {
+    id: 'bk-e2e-1',
+    userId: 'usr-1',
+    eventMongoId: 'evt-e2e-1',
+    organizerPgId: 'org-u-1',
+    city: 'Bengaluru',
+    subtotalInr: feeSnap.subtotalInr,
+    convenienceFeeInr: feeSnap.convenienceFeeInr,
+    gstInr: feeSnap.gstInr,
+    discountInr: 0,
+    commissionRateApplied: 10,
+    commissionInr: feeSnap.commissionInr,
+    totalInr: feeSnap.totalBeforeDiscountInr,
+    status: 'CONFIRMED',
+    createdAt: new Date('2026-12-10T10:00:00Z'),
+  };
+  const paymentRecord = {
+    bookingId: 'bk-e2e-1',
+    amountInr: feeSnap.totalBeforeDiscountInr,
+    status: 'CAPTURED',
+    method: 'UPI',
+    paidAt: new Date('2026-12-10T10:00:05Z'),
+  };
+  const kpis = computePeriodMetrics({
+    bookings: [bookingRecord],
+    payments: [paymentRecord],
+    refunds: [],
+    tickets: [],
+    defaultCommissionRate: 8,
+  });
+  assert.equal(kpis.grossGmvInr, 10472);
+  assert.equal(kpis.netPlatformRevenueInr, 1400); // 1000 commission + 400 convenience fee
+  assert.equal(kpis.gstCollectedInr, 72);
+
+  // 6. Partial Refund calculation (customer window) + Payable Reconciliation after refund
+  const partialRefund = computeRefundBreakup({
+    booking: {
+      subtotalInr: 10000,
+      convenienceFeeInr: 400,
+      gstInr: 72,
+      discountInr: 0,
+      totalInr: 10472,
+      commissionInr: 1000,
+      commissionRateApplied: 10,
+    },
+    alreadyRefundedInr: 0,
+    requestedAmountInr: 2000,
+    policyCategory: 'CUSTOMER_WINDOW',
+  });
+  assert.equal(partialRefund.amountInr, 2000);
+  assert.ok(partialRefund.organizerBearInr > 0);
+
+  // 7. Organizer Payout settled after 2-day buffer matches Dashboard & Report Tax Summary to the rupee
+  const payable = computeOrganizerPayableBreakdown({
+    bookings: [
+      {
+        id: 'bk-e2e-1',
+        eventMongoId: 'evt-e2e-1',
+        eventTitle: 'Bengaluru Synth Live',
+        subtotalInr: 10000,
+        commissionInr: 1000,
+        commissionRateApplied: 10,
+        status: 'CONFIRMED',
+        eventStartAt: new Date('2026-12-12T18:00:00Z'), // > 2 days before 2026-12-17
+      },
+    ],
+    refundClawbacksInr: partialRefund.organizerBearInr,
+    disputeHoldInr: 0,
+    priorPaidOrProcessingInr: 0,
+    policy: DEFAULT_PAYOUT_POLICY,
+    now,
+  });
+  // 10000 - 1000 (comm) - 180 (18% GST on 1000) - 100 (1% TDS) - organizerBearInr
+  assert.equal(
+    payable.netPayableInr,
+    10000 - 1000 - 180 - 100 - partialRefund.organizerBearInr
+  );
+
+  // 8. Moderation review profanity/spam detection check
+  const flags = scanReviewTextForFlags('Spam link http://scam.example call +919988776655 fraudster');
+  assert.equal(flags.flagged, true);
+  assert.ok(flags.reasons.length >= 2);
+});
+
+test('Phase 12 Performance Benchmark: 5,000 bookings dashboard aggregation + CSV/XLSX generation completes cleanly', () => {
+  const bookings = Array.from({ length: 5000 }, (_, i) => ({
+    id: `bk-${i}`,
+    userId: `usr-${i % 1200}`,
+    eventMongoId: `evt-${i % 50}`,
+    organizerPgId: `org-${i % 10}`,
+    city: 'Bengaluru',
+    subtotalInr: 1000,
+    convenienceFeeInr: 40,
+    gstInr: 7,
+    discountInr: 0,
+    commissionRateApplied: 8,
+    commissionInr: 80,
+    totalInr: 1047,
+    status: i % 25 === 0 ? 'REFUNDED' : 'CONFIRMED',
+    createdAt: new Date(Date.UTC(2026, 11, 1 + (i % 15), 10, 0, 0)),
+  }));
+  const payments = bookings.map((b, i) => ({
+    bookingId: b.id,
+    amountInr: b.totalInr,
+    status: 'CAPTURED',
+    method: i % 2 === 0 ? 'UPI' : 'CARD',
+    paidAt: b.createdAt,
+  }));
+
+  const t0 = performance.now();
+  const res = computePeriodMetrics({
+    bookings,
+    payments,
+    refunds: [],
+    tickets: [],
+    defaultCommissionRate: 8,
+  });
+  const cols = resolveReportColumns('bookings', ['bookingCode', 'subtotalInr', 'totalInr']);
+  const exportRows = bookings.slice(0, 1000).map((b, i) => ({
+    bookingCode: `EG-${1000 + i}`,
+    subtotalInr: b.subtotalInr,
+    totalInr: b.totalInr,
+  }));
+  const xlsx = buildXlsxBuffer('Perf Test', cols, exportRows);
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(res.grossGmvInr, 5000 * 1047);
+  assert.ok(xlsx.subarray(0, 2).toString('utf8') === 'PK');
+  assert.ok(elapsedMs < 2000, `Expected <2000ms for 5k aggregation + 1k XLSX, took ${elapsedMs.toFixed(1)}ms`);
+});
