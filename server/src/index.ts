@@ -23,7 +23,10 @@ export function createApp() {
       .default ??
     (helmet as unknown as (opts?: { crossOriginResourcePolicy?: boolean }) => express.RequestHandler);
   app.use(helmetMiddleware({ crossOriginResourcePolicy: false }));
-  app.use(cors({ origin: env.clientUrl, credentials: true }));
+  const allowedOrigins = env.clientUrl.includes(',')
+    ? env.clientUrl.split(',').map((s) => s.trim())
+    : env.clientUrl;
+  app.use(cors({ origin: allowedOrigins, credentials: true }));
   app.use(
     express.json({
       limit: '4mb',
@@ -33,6 +36,29 @@ export function createApp() {
     })
   );
   app.use(morgan('dev'));
+
+  if (process.env.VERCEL) {
+    app.use(async (req, _res, next) => {
+      if (req.path === '/' || req.path === '/api/health') {
+        next();
+        return;
+      }
+      try {
+        await connectMongo();
+      } catch {
+        // Let individual route handlers / health checks return structured 503/500 JSON instead of crashing the lambda
+      }
+      next();
+    });
+  }
+
+  app.get('/', (_req, res) => {
+    res.json({
+      service: 'event-ghuru-api',
+      status: 'running',
+      healthEndpoint: '/api/health',
+    });
+  });
 
   app.get('/api/health', async (_req, res) => {
     const report = await checkSystemHealth();
@@ -59,17 +85,20 @@ export function createApp() {
   return app;
 }
 
+const app = createApp();
+
+export default app;
+
 async function start() {
   await connectMongo();
   await prisma.$connect();
   startScheduledReportsRunner();
-  const app = createApp();
   app.listen(env.port, () => {
     console.log(`Event Ghuru API running on http://localhost:${env.port}`);
   });
 }
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   start().catch((err) => {
     console.error('Failed to start Event Ghuru server:', err);
     process.exit(1);
