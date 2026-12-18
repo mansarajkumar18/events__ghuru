@@ -52,4 +52,5 @@ const ExportJobSchema = new Schema<IExportJob>(
 );
 
 export const ExportJobModel =
-  mongoose.models.ExportJob || mongoose.model<IExportJob>('ExportJob', ExportJobSchema);
+  (mongoose.models.ExportJob as mongoose.Model<IExportJob> | undefined) ||
+  mongoose.model<IExportJob>('ExportJob', ExportJobSchema);

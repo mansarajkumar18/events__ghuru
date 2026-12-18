@@ -48,5 +48,5 @@ const ScheduledReportSchema = new Schema<IScheduledReport>(
 );
 
 export const ScheduledReportModel =
-  mongoose.models.ScheduledReport ||
+  (mongoose.models.ScheduledReport as mongoose.Model<IScheduledReport> | undefined) ||
   mongoose.model<IScheduledReport>('ScheduledReport', ScheduledReportSchema);

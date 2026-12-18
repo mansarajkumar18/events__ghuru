@@ -18,7 +18,11 @@ import { startScheduledReportsRunner } from './services/reportExportService.js';
 
 export function createApp() {
   const app = express();
-  app.use(helmet({ crossOriginResourcePolicy: false }));
+  const helmetMiddleware =
+    (helmet as unknown as { default?: (opts?: { crossOriginResourcePolicy?: boolean }) => express.RequestHandler })
+      .default ??
+    (helmet as unknown as (opts?: { crossOriginResourcePolicy?: boolean }) => express.RequestHandler);
+  app.use(helmetMiddleware({ crossOriginResourcePolicy: false }));
   app.use(cors({ origin: env.clientUrl, credentials: true }));
   app.use(
     express.json({

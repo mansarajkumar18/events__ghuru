@@ -25,4 +25,5 @@ const SavedViewSchema = new Schema<ISavedView>(
 );
 
 export const SavedViewModel =
-  mongoose.models.SavedView || mongoose.model<ISavedView>('SavedView', SavedViewSchema);
+  (mongoose.models.SavedView as mongoose.Model<ISavedView> | undefined) ||
+  mongoose.model<ISavedView>('SavedView', SavedViewSchema);

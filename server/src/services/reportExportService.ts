@@ -517,7 +517,10 @@ export async function generateReportDataset(params: {
     );
     rows = filtered.map((e) => {
       const stats = byEv.get(String(e._id)) || { sold: 0, gmv: 0 };
-      const cap = (e.ticketTiers || []).reduce((s: number, t: { capacity?: number }) => s + (t.capacity || 0), 0);
+      const cap = ((e.ticketTiers || []) as Array<{ capacity?: number }>).reduce(
+        (s, t) => s + (t.capacity || 0),
+        0
+      );
       return {
         eventId: String(e._id),
         title: e.title,
