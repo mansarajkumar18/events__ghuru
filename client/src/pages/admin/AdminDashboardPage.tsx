@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AdminLayout } from '../../components/layout/AdminLayout';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { ErrorRetry } from '../../components/ui/StateViews';
-import { apiFetch, getStoredToken } from '../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../lib/api';
 import { formatInrRaw } from '../../lib/format';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -254,7 +254,7 @@ export function AdminDashboardPage() {
     setExporting(true);
     try {
       const token = getStoredToken();
-      const res = await fetch(`/api/admin/dashboard/export?${queryString}`, {
+      const res = await fetch(getApiUrl(`/api/admin/dashboard/export?${queryString}`), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Export failed');

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AdminLayout } from '../../components/layout/AdminLayout';
-import { apiFetch, getStoredToken } from '../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../lib/api';
 import { formatDateTime, formatInrRaw } from '../../lib/format';
 import { EmptyState, ErrorRetry } from '../../components/ui/StateViews';
 import { StatusPill } from '../../components/ui/StatusPill';
@@ -175,7 +175,7 @@ export function ReportsAnalyticsPage() {
   const handleExportCsv = async () => {
     try {
       const token = getStoredToken();
-      const res = await fetch(`/api/admin/analytics/export?${buildQuery()}`, {
+      const res = await fetch(getApiUrl(`/api/admin/analytics/export?${buildQuery()}`), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Export failed');

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { apiFetch, getStoredToken } from '../../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../../lib/api';
 import { formatDateTime, formatInrRaw } from '../../../lib/format';
 import { StatusPill } from '../../ui/StatusPill';
 import { ErrorRetry } from '../../ui/StateViews';
@@ -206,9 +206,11 @@ export function Organizer360KycModal({
       try {
         const token = getStoredToken();
         const res = await fetch(
-          `/api/admin/organizers/${orgId}/documents/${activeDoc.id}/view?token=${encodeURIComponent(
-            activeDoc.secureViewToken
-          )}`,
+          getApiUrl(
+            `/api/admin/organizers/${orgId}/documents/${activeDoc.id}/view?token=${encodeURIComponent(
+              activeDoc.secureViewToken
+            )}`
+          ),
           {
             headers: token ? { Authorization: `Bearer ${token}` } : {},
           }
@@ -243,9 +245,11 @@ export function Organizer360KycModal({
     try {
       const token = getStoredToken();
       const res = await fetch(
-        `/api/admin/organizers/${orgId}/documents/${doc.id}/view?token=${encodeURIComponent(
-          doc.secureViewToken
-        )}&download=true`,
+        getApiUrl(
+          `/api/admin/organizers/${orgId}/documents/${doc.id}/view?token=${encodeURIComponent(
+            doc.secureViewToken
+          )}&download=true`
+        ),
         {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         }

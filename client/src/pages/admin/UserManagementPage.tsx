@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AdminLayout } from '../../components/layout/AdminLayout';
-import { apiFetch, getStoredToken } from '../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../lib/api';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { EmptyState, ErrorRetry } from '../../components/ui/StateViews';
 import { formatInrRaw } from '../../lib/format';
@@ -165,7 +165,7 @@ export function UserManagementPage() {
     setExporting(true);
     try {
       const token = getStoredToken();
-      const res = await fetch(`/api/admin/users/export?${searchParams.toString()}`, {
+      const res = await fetch(getApiUrl(`/api/admin/users/export?${searchParams.toString()}`), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Export failed');

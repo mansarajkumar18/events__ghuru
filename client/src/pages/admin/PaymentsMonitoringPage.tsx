@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AdminLayout } from '../../components/layout/AdminLayout';
-import { apiFetch, getStoredToken } from '../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../lib/api';
 import { formatDateTime, formatInrRaw } from '../../lib/format';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { EmptyState, ErrorRetry } from '../../components/ui/StateViews';
@@ -214,7 +214,7 @@ export function PaymentsMonitoringPage() {
   const handleExportCsv = async () => {
     try {
       const token = getStoredToken();
-      const res = await fetch(`/api/admin/payments/export?${buildFilterQuery()}`, {
+      const res = await fetch(getApiUrl(`/api/admin/payments/export?${buildFilterQuery()}`), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('CSV export failed');

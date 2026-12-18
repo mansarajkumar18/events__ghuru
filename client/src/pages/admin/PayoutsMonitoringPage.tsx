@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AdminLayout } from '../../components/layout/AdminLayout';
-import { apiFetch, getStoredToken } from '../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../lib/api';
 import { formatDateTime, formatInrRaw } from '../../lib/format';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { EmptyState, ErrorRetry } from '../../components/ui/StateViews';
@@ -186,7 +186,7 @@ export function PayoutsMonitoringPage() {
 
   const downloadFile = async (url: string, filename: string) => {
     const token = getStoredToken();
-    const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const res = await fetch(getApiUrl(url), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!res.ok) return;
     const blob = await res.blob();
     const objUrl = URL.createObjectURL(blob);

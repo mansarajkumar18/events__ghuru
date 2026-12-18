@@ -1,5 +1,18 @@
 const TOKEN_KEY = 'event_ghuru_token';
 
+const RAW_API_BASE = (import.meta.env.VITE_API_URL || '')
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/, '');
+
+export function getApiUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  if (cleanPath.startsWith('/api/')) {
+    return RAW_API_BASE ? `${RAW_API_BASE}${cleanPath}` : cleanPath;
+  }
+  return RAW_API_BASE ? `${RAW_API_BASE}/api${cleanPath}` : `/api${cleanPath}`;
+}
+
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -17,7 +30,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(getApiUrl(path), {
     ...options,
     headers,
   });

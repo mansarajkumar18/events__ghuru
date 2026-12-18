@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AdminLayout } from '../../components/layout/AdminLayout';
-import { apiFetch, getStoredToken } from '../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { EmptyState, ErrorRetry } from '../../components/ui/StateViews';
@@ -281,7 +281,7 @@ export function AdminSecurityAuditPage() {
 
   const handleExportAudit = async () => {
     const token = getStoredToken();
-    const res = await fetch('/api/admin/audit-logs/export', {
+    const res = await fetch(getApiUrl('/api/admin/audit-logs/export'), {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return;

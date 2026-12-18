@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AdminLayout } from '../../components/layout/AdminLayout';
-import { apiFetch, getStoredToken } from '../../lib/api';
+import { apiFetch, getApiUrl, getStoredToken } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { EmptyState, ErrorRetry } from '../../components/ui/StateViews';
 import { StatusPill } from '../../components/ui/StatusPill';
@@ -210,7 +210,7 @@ export function ReportsBuilderPage() {
     setMsg('');
     try {
       const token = getStoredToken();
-      const res = await fetch('/api/admin/reports/export', {
+      const res = await fetch(getApiUrl('/api/admin/reports/export'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -258,7 +258,9 @@ export function ReportsBuilderPage() {
     try {
       const token = getStoredToken();
       const res = await fetch(
-        `/api/admin/reports/jobs/${encodeURIComponent(job.jobId)}/download?token=${encodeURIComponent(job.downloadToken)}`,
+        getApiUrl(
+          `/api/admin/reports/jobs/${encodeURIComponent(job.jobId)}/download?token=${encodeURIComponent(job.downloadToken)}`
+        ),
         { headers: token ? { Authorization: `Bearer ${token}` } : {} }
       );
       if (!res.ok) {
