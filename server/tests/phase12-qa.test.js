@@ -420,3 +420,57 @@ test('Phase 12 Performance Benchmark: 5,000 bookings dashboard aggregation + CSV
   assert.ok(xlsx.subarray(0, 2).toString('utf8') === 'PK');
   assert.ok(elapsedMs < 2000, `Expected <2000ms for 5k aggregation + 1k XLSX, took ${elapsedMs.toFixed(1)}ms`);
 });
+
+test('Vercel Connectivity QA: root/api status endpoints, env flags, and CORS preflight behave safely', async () => {
+  const rootRes = await fetch(`${baseUrl}/`);
+  assert.equal(rootRes.status, 200);
+  const rootBody = await rootRes.json();
+  assert.equal(rootBody.service, 'event-ghuru-api');
+  assert.equal(rootBody.status, 'running');
+
+  const apiRootRes = await fetch(`${baseUrl}/api`);
+  assert.equal(apiRootRes.status, 200);
+
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  const healthBody = await healthRes.json();
+  assert.equal(typeof healthBody.envConfigured?.databaseUrl, 'boolean');
+  assert.equal(typeof healthBody.envConfigured?.mongoUri, 'boolean');
+  assert.equal(typeof healthBody.envConfigured?.jwtSecret, 'boolean');
+  assert.equal(typeof healthBody.envConfigured?.clientUrl, 'boolean');
+
+  // Disallowed external origin returns 403 CORS rejection cleanly
+  const badCors = await fetch(`${baseUrl}/api`, {
+    headers: { Origin: 'https://evil-untrusted-site.example' },
+  });
+  assert.equal(badCors.status, 403);
+
+  // VERCEL=1 with default local CLIENT_URL allows *.vercel.app preview/production origins
+  const prevVercel = process.env.VERCEL;
+  const prevClient = process.env.CLIENT_URL;
+  process.env.VERCEL = '1';
+  process.env.CLIENT_URL = 'http://localhost:5173';
+  try {
+    const vercelApp = createApp();
+    const vServer = http.createServer(vercelApp);
+    await new Promise((r) => vServer.listen(0, '127.0.0.1', r));
+    const vPort = vServer.address().port;
+    const preflight = await fetch(`http://127.0.0.1:${vPort}/api/events`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://events-ghuru-preview.vercel.app',
+        'Access-Control-Request-Method': 'GET',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(
+      preflight.headers.get('access-control-allow-origin'),
+      'https://events-ghuru-preview.vercel.app'
+    );
+    await new Promise((r) => vServer.close(r));
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+    if (prevClient === undefined) delete process.env.CLIENT_URL;
+    else process.env.CLIENT_URL = prevClient;
+  }
+});

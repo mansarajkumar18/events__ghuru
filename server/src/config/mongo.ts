@@ -8,8 +8,9 @@ export async function connectMongo() {
   if (!connectingPromise) {
     connectingPromise = mongoose
       .connect(env.mongoUri, {
-        serverSelectionTimeoutMS: 3500,
-        connectTimeoutMS: 3500,
+        maxPoolSize: 10,
+        serverSelectionTimeoutMS: 4000,
+        connectTimeoutMS: 4000,
       })
       .finally(() => {
         connectingPromise = null;

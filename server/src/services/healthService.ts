@@ -122,7 +122,12 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
   let pgDetail = 'Connection failed';
   const pgStart = Date.now();
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('PostgreSQL connection probe timed out (3500ms)')), 3500)
+      ),
+    ]);
     pgLatency = Date.now() - pgStart;
     pgStatus = 'CONNECTED';
     pgDetail = `Prisma query OK (${pgLatency} ms)`;

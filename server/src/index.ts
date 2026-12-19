@@ -16,6 +16,45 @@ import adminRoutes from './routes/admin.js';
 import webhookRoutes from './routes/webhooks.js';
 import { startScheduledReportsRunner } from './services/reportExportService.js';
 
+function buildCorsOptions(): cors.CorsOptions {
+  const configured = env.clientUrl
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  const vercelOrigins = [
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+    process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : '',
+  ].filter(Boolean);
+
+  const allowSet = new Set([...configured, ...vercelOrigins]);
+  const clientUrlUnsetOrLocal =
+    !process.env.CLIENT_URL || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(process.env.CLIENT_URL);
+
+  return {
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const cleanOrigin = origin.replace(/\/+$/, '');
+      if (allowSet.has(cleanOrigin)) {
+        callback(null, true);
+        return;
+      }
+      if (process.env.VERCEL === '1' && clientUrlUnsetOrLocal && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`Origin ${origin} not allowed by CORS`));
+    },
+    credentials: true,
+  };
+}
+
 export function createApp() {
   const app = express();
   const helmetMiddleware =
@@ -23,10 +62,11 @@ export function createApp() {
       .default ??
     (helmet as unknown as (opts?: { crossOriginResourcePolicy?: boolean }) => express.RequestHandler);
   app.use(helmetMiddleware({ crossOriginResourcePolicy: false }));
-  const allowedOrigins = env.clientUrl.includes(',')
-    ? env.clientUrl.split(',').map((s) => s.trim())
-    : env.clientUrl;
-  app.use(cors({ origin: allowedOrigins, credentials: true }));
+
+  const corsOptions = buildCorsOptions();
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
+
   app.use(
     express.json({
       limit: '4mb',
@@ -39,7 +79,7 @@ export function createApp() {
 
   if (process.env.VERCEL) {
     app.use(async (req, _res, next) => {
-      if (req.path === '/' || req.path === '/api/health') {
+      if (req.path === '/' || req.path === '/api') {
         next();
         return;
       }
@@ -52,7 +92,7 @@ export function createApp() {
     });
   }
 
-  app.get('/', (_req, res) => {
+  app.get(['/', '/api'], (_req, res) => {
     res.json({
       service: 'event-ghuru-api',
       status: 'running',
@@ -61,6 +101,13 @@ export function createApp() {
   });
 
   app.get('/api/health', async (_req, res) => {
+    if (process.env.NODE_ENV !== 'test') {
+      try {
+        await connectMongo();
+      } catch {
+        // Handled cleanly inside checkSystemHealth()
+      }
+    }
     const report = await checkSystemHealth();
     const pg = report.services.find((s) => s.key === 'postgres');
     const mongo = report.services.find((s) => s.key === 'mongodb');
@@ -69,6 +116,12 @@ export function createApp() {
       service: 'event-ghuru-api',
       postgres: pg?.status.toLowerCase() ?? 'disconnected',
       mongodb: mongo?.status.toLowerCase() ?? 'disconnected',
+      envConfigured: {
+        databaseUrl: Boolean(process.env.DATABASE_URL),
+        mongoUri: Boolean(process.env.MONGODB_URI),
+        jwtSecret: Boolean(process.env.JWT_SECRET),
+        clientUrl: Boolean(process.env.CLIENT_URL),
+      },
       checkedAt: report.checkedAt,
     });
   });
