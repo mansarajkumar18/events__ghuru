@@ -2,14 +2,9 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { prisma } from '../config/postgres.js';
 import { authenticate, requireRole, type AuthRequest } from '../middleware/auth.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { SeatReservationModel } from '../models/mongo/SeatReservation.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
-import { ModerationStrikeModel } from '../models/mongo/ModerationStrike.js';
-import { AnalyticsEventModel } from '../models/mongo/AnalyticsEvent.js';
-import { isMaterialEdit } from '../services/eventApprovalService.js';
+import { isMaterialEdit, type EventLike } from '../services/eventApprovalService.js';
 import { getOrganizerPayableSummary } from '../services/payoutService.js';
+import { withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 const router = Router();
 
@@ -118,14 +113,16 @@ router.post('/kyc/documents', authenticate, async (req: AuthRequest, res, next) 
       data: { kycStatus: 'PENDING', submittedAt: new Date() },
     });
 
-    await NotificationModel.create({
-      userPgId: 'ADMIN',
-      roleScope: 'ADMIN',
-      type: 'SYSTEM',
-      title: `KYC Document Resubmitted: ${profile.brandName}`,
-      message: `${profile.brandName} uploaded/updated ${DOC_LABELS[typeKey] || typeKey} for KYC verification.`,
-      actionLabel: 'Review KYC',
-      link: `/admin/organizers?kycStatus=PENDING`,
+    await prisma.notification.create({
+      data: {
+        userPgId: 'ADMIN',
+        roleScope: 'ADMIN',
+        type: 'SYSTEM',
+        title: `KYC Document Resubmitted: ${profile.brandName}`,
+        message: `${profile.brandName} uploaded/updated ${DOC_LABELS[typeKey] || typeKey} for KYC verification.`,
+        actionLabel: 'Review KYC',
+        link: `/admin/organizers?kycStatus=PENDING`,
+      },
     });
 
     res.status(201).json({ document: doc });
@@ -277,14 +274,16 @@ router.post('/kyc', authenticate, async (req: AuthRequest, res, next) => {
     }
 
     if (bankChanged) {
-      await NotificationModel.create({
-        userPgId: 'ADMIN',
-        roleScope: 'ADMIN',
-        type: 'SYSTEM',
-        title: `Bank Account Changed: ${profile.brandName}`,
-        message: `${profile.brandName} updated payout bank details (••••${cleanLast4 || ''}). 48h payout hold applied pending KYC re-verification.`,
-        actionLabel: 'Verify Bank',
-        link: `/admin/organizers?kycStatus=PENDING`,
+      await prisma.notification.create({
+        data: {
+          userPgId: 'ADMIN',
+          roleScope: 'ADMIN',
+          type: 'SYSTEM',
+          title: `Bank Account Changed: ${profile.brandName}`,
+          message: `${profile.brandName} updated payout bank details (••••${cleanLast4 || ''}). 48h payout hold applied pending KYC re-verification.`,
+          actionLabel: 'Verify Bank',
+          link: `/admin/organizers?kycStatus=PENDING`,
+        },
       });
     }
 
@@ -309,8 +308,10 @@ router.post('/kyc', authenticate, async (req: AuthRequest, res, next) => {
 router.get('/dashboard', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const orgFilter = req.user!.role === 'ADMIN' ? {} : { organizerPgId: req.user!.id };
-    const events = await EventModel.find(orgFilter).sort({ createdAt: -1 }).lean();
-    const eventIds = events.map((e) => String(e._id));
+    const events = withMongoIds(
+      await prisma.event.findMany({ where: orgFilter, orderBy: { createdAt: 'desc' } })
+    );
+    const eventIds = events.map((e) => e.id);
 
     const bookings = await prisma.booking.findMany({
       where: eventIds.length ? { eventMongoId: { in: eventIds } } : { id: '__none__' },
@@ -394,20 +395,29 @@ router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
       '-' +
       crypto.randomBytes(2).toString('hex');
 
-    const tiers = Array.isArray(ticketTiers) && ticketTiers.length > 0
-      ? ticketTiers
-      : [
-          {
-            tierId: 'tier-gen',
-            name: 'General Admission',
-            description: 'Standard entry pass with instant QR ticket',
-            priceInr: 799,
-            capacity: 250,
-            sold: 0,
-            perks: ['Instant QR entry'],
-            status: 'AVAILABLE',
-          },
-        ];
+    const tiers = (
+      Array.isArray(ticketTiers) && ticketTiers.length > 0
+        ? ticketTiers
+        : [
+            {
+              tierId: 'tier-gen',
+              name: 'General Admission',
+              description: 'Standard entry pass with instant QR ticket',
+              priceInr: 799,
+              capacity: 250,
+              sold: 0,
+              perks: ['Instant QR entry'],
+              status: 'AVAILABLE',
+            },
+          ]
+    ).map((t: Record<string, unknown>, idx: number) => ({
+      ...t,
+      tierId: String(t.tierId || `tier-${idx + 1}`),
+      name: String(t.name || `Tier ${idx + 1}`),
+      priceInr: Number(t.priceInr) || 0,
+      capacity: Math.max(1, Number(t.capacity) || 100),
+      sold: Number(t.sold) || 0,
+    }));
 
     const minPriceInr = Math.min(...tiers.map((t: { priceInr: number }) => Number(t.priceInr) || 0));
 
@@ -442,46 +452,65 @@ router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
             },
           ];
 
-    const event = await EventModel.create({
-      slug,
-      title: String(title),
-      subtitle: subtitle || '',
-      category: String(category),
-      moodTags: ['This Weekend'],
-      city: String(city),
-      neighborhood: neighborhood || city,
-      venueName: String(venueName),
-      address: address || `${venueName}, ${city}`,
-      coverImage:
-        coverImage ||
-        'https://lh3.googleusercontent.com/aida/ALJJyrDAQJr3o7NnYFjXUUQ4p7bD-3WeX80Z5_9Ili1PXwK4zwwbTDC8CQeGBBVnSqVkvm0XTC_LDUpGrDzl8wrDi56uvlIGE7a3KmyIoSkRInnCc6ESyPunj0ULEU1WiyNPwWtVMMJU7DeDFHFQYF7wO85C6dFKK36fhPnyNAkLmIrVzY8x7k7gnavKhTAbwoi7bVFA2esHjFbWqNs3-YHxT_9LKkl5TH3KA8-ecXgOMCjvgnBvxqdRAnAC',
-      dateBadge: dateBadge || 'SAT • 26 DEC',
-      dateDisplay: dateDisplay || 'Sat, 26 Dec 2026 • 7:00 PM IST',
-      startAt: req.body.startAt ? new Date(req.body.startAt) : null,
-      status: publishMode === 'DRAFT' ? 'DRAFT' : 'PENDING_APPROVAL',
-      submittedAt: new Date(),
-      refundPolicy: req.body.refundPolicy || 'Free cancellation up to 24 hrs before showtime.',
-      termsAndConditions: req.body.termsAndConditions || 'Standard Event Ghuru entry & venue safety terms apply.',
-      minPriceInr,
-      organizerPgId: req.user!.id,
-      organizerName: orgProfile?.brandName || req.user!.name,
-      organizerVerified: orgProfile?.kycStatus === 'VERIFIED',
-      description: String(description),
-      highlights: Array.isArray(highlights) ? highlights : ['Instant QR ticket', 'Verified organizer'],
-      sessions: eventSessions,
-      ticketTiers: tiers,
-      addOns: Array.isArray(addOns) ? addOns : [],
+    const rawEvent = await prisma.event.create({
+      data: {
+        slug,
+        title: String(title),
+        subtitle: subtitle ? String(subtitle) : '',
+        category: String(category),
+        moodTags: ['This Weekend'],
+        city: String(city),
+        neighborhood: neighborhood ? String(neighborhood) : String(city),
+        venueName: String(venueName),
+        address: address ? String(address) : `${venueName}, ${city}`,
+        coverImage:
+          coverImage ||
+          'https://lh3.googleusercontent.com/aida/ALJJyrDAQJr3o7NnYFjXUUQ4p7bD-3WeX80Z5_9Ili1PXwK4zwwbTDC8CQeGBBVnSqVkvm0XTC_LDUpGrDzl8wrDi56uvlIGE7a3KmyIoSkRInnCc6ESyPunj0ULEU1WiyNPwWtVMMJU7DeDFHFQYF7wO85C6dFKK36fhPnyNAkLmIrVzY8x7k7gnavKhTAbwoi7bVFA2esHjFbWqNs3-YHxT_9LKkl5TH3KA8-ecXgOMCjvgnBvxqdRAnAC',
+        dateBadge: dateBadge ? String(dateBadge) : 'SAT • 26 DEC',
+        dateDisplay: dateDisplay ? String(dateDisplay) : 'Sat, 26 Dec 2026 • 7:00 PM IST',
+        startAt: req.body.startAt ? new Date(req.body.startAt) : null,
+        status: publishMode === 'DRAFT' ? 'DRAFT' : 'PENDING_APPROVAL',
+        submittedAt: new Date(),
+        refundPolicy: req.body.refundPolicy
+          ? String(req.body.refundPolicy)
+          : 'Free cancellation up to 24 hrs before showtime.',
+        termsAndConditions: req.body.termsAndConditions
+          ? String(req.body.termsAndConditions)
+          : 'Standard Event Ghuru entry & venue safety terms apply.',
+        minPriceInr,
+        organizerPgId: req.user!.id,
+        organizerName: orgProfile?.brandName || req.user!.name,
+        organizerVerified: orgProfile?.kycStatus === 'VERIFIED',
+        description: String(description),
+        highlights: Array.isArray(highlights)
+          ? highlights.map(String)
+          : ['Instant QR ticket', 'Verified organizer'],
+        sessions: eventSessions as unknown as object,
+        ticketTiers: tiers as unknown as object,
+        addOns: (Array.isArray(addOns) ? addOns : []) as unknown as object,
+      },
     });
+    const event = withMongoId(rawEvent);
 
     // Generate default seat map for session 1
-    const seatDocs: Array<Record<string, unknown>> = [];
+    const seatDocs: Array<{
+      eventId: string;
+      sessionId: string;
+      seatId: string;
+      section: string;
+      tierId: string;
+      row: string;
+      number: number;
+      priceInr: number;
+      status: string;
+    }> = [];
     const rows = ['A', 'B', 'C', 'D'];
     for (const r of rows) {
       const isVip = r === 'A';
       const tier = isVip && tiers[1] ? tiers[1] : tiers[0];
       for (let num = 1; num <= 10; num++) {
         seatDocs.push({
-          eventId: event._id,
+          eventId: rawEvent.id,
           sessionId: eventSessions[0].sessionId,
           seatId: `${r}${num}`,
           section: tier.name,
@@ -493,17 +522,19 @@ router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
         });
       }
     }
-    await SeatReservationModel.insertMany(seatDocs);
+    await prisma.seatReservation.createMany({ data: seatDocs });
 
     if (event.status === 'PENDING_APPROVAL') {
-      await NotificationModel.create({
-        userPgId: 'ADMIN',
-        roleScope: 'ADMIN',
-        type: 'SYSTEM',
-        title: `New Event Submitted: ${event.title}`,
-        message: `${event.organizerName} submitted an event in ${event.city} for approval.`,
-        actionLabel: 'Review Queue',
-        link: '/admin/approvals?status=PENDING_APPROVAL',
+      await prisma.notification.create({
+        data: {
+          userPgId: 'ADMIN',
+          roleScope: 'ADMIN',
+          type: 'SYSTEM',
+          title: `New Event Submitted: ${event.title}`,
+          message: `${event.organizerName} submitted an event in ${event.city} for approval.`,
+          actionLabel: 'Review Queue',
+          link: '/admin/approvals?status=PENDING_APPROVAL',
+        },
       });
     }
 
@@ -516,7 +547,7 @@ router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
 router.patch('/events/:eventId', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const eventId = String(req.params.eventId);
-    const event = await EventModel.findById(eventId);
+    const event = await prisma.event.findUnique({ where: { id: eventId } });
     if (!event) {
       res.status(404).json({ error: 'Event not found' });
       return;
@@ -528,10 +559,13 @@ router.patch('/events/:eventId', authenticate, requireRole('ORGANIZER', 'ADMIN')
 
     const wasLive = event.status === 'LIVE' || event.status === 'SCHEDULED';
     const wasChangesRequested = event.status === 'CHANGES_REQUESTED';
-    const materialCheck = wasLive ? isMaterialEdit(event.toObject(), req.body) : { material: false, changedFields: [] };
+    const materialCheck = wasLive
+      ? isMaterialEdit(event as unknown as EventLike, req.body)
+      : { material: false, changedFields: [] };
 
+    const updateData: Record<string, unknown> = {};
     if (wasLive && materialCheck.material && !event.previousSnapshot) {
-      event.previousSnapshot = {
+      updateData.previousSnapshot = {
         title: event.title,
         subtitle: event.subtitle,
         category: event.category,
@@ -564,15 +598,17 @@ router.patch('/events/:eventId', authenticate, requireRole('ORGANIZER', 'ADMIN')
 
     for (const k of updatable) {
       if (req.body[k] !== undefined) {
-        event.set(k, req.body[k]);
+        updateData[k] = req.body[k];
       }
     }
     if (req.body.startAt !== undefined) {
-      event.startAt = req.body.startAt ? new Date(req.body.startAt) : undefined;
+      updateData.startAt = req.body.startAt ? new Date(req.body.startAt) : null;
     }
+    let nextMinPrice = event.minPriceInr;
     if (Array.isArray(req.body.ticketTiers)) {
-      event.set('ticketTiers', req.body.ticketTiers);
-      event.minPriceInr = Math.min(...req.body.ticketTiers.map((t: { priceInr: number }) => Number(t.priceInr) || 0));
+      updateData.ticketTiers = req.body.ticketTiers;
+      nextMinPrice = Math.min(...req.body.ticketTiers.map((t: { priceInr: number }) => Number(t.priceInr) || 0));
+      updateData.minPriceInr = nextMinPrice;
     }
 
     let returnedForApproval = false;
@@ -586,35 +622,44 @@ router.patch('/events/:eventId', authenticate, requireRole('ORGANIZER', 'ADMIN')
           res.status(403).json({ error: 'Suspended organizers cannot submit events for approval.' });
           return;
         }
-        if (event.minPriceInr > 0 && orgProfile?.kycStatus !== 'VERIFIED') {
+        if (nextMinPrice > 0 && orgProfile?.kycStatus !== 'VERIFIED') {
           res.status(403).json({ error: 'Approved KYC verification is required to publish paid events.' });
           return;
         }
       }
-      event.status = 'PENDING_APPROVAL';
-      event.submittedAt = new Date();
+      updateData.status = 'PENDING_APPROVAL';
+      updateData.submittedAt = new Date();
       returnedForApproval = true;
     }
 
-    await event.save();
+    const updatedEvent = await prisma.event.update({
+      where: { id: event.id },
+      data: updateData,
+    });
 
     if (returnedForApproval) {
-      await NotificationModel.create({
-        userPgId: 'ADMIN',
-        roleScope: 'ADMIN',
-        type: 'SYSTEM',
-        title: wasChangesRequested
-          ? `Event Resubmitted: ${event.title}`
-          : `Material Edit Requires Re-Approval: ${event.title}`,
-        message: wasChangesRequested
-          ? `${event.organizerName} updated and resubmitted the event.`
-          : `Changed fields: ${materialCheck.changedFields.join(', ')}`,
-        actionLabel: 'Inspect Diff',
-        link: '/admin/approvals?status=PENDING_APPROVAL',
+      await prisma.notification.create({
+        data: {
+          userPgId: 'ADMIN',
+          roleScope: 'ADMIN',
+          type: 'SYSTEM',
+          title: wasChangesRequested
+            ? `Event Resubmitted: ${updatedEvent.title}`
+            : `Material Edit Requires Re-Approval: ${updatedEvent.title}`,
+          message: wasChangesRequested
+            ? `${updatedEvent.organizerName} updated and resubmitted the event.`
+            : `Changed fields: ${materialCheck.changedFields.join(', ')}`,
+          actionLabel: 'Inspect Diff',
+          link: '/admin/approvals?status=PENDING_APPROVAL',
+        },
       });
     }
 
-    res.json({ event, returnedForApproval, changedFields: materialCheck.changedFields });
+    res.json({
+      event: withMongoId(updatedEvent),
+      returnedForApproval,
+      changedFields: materialCheck.changedFields,
+    });
   } catch (err) {
     next(err);
   }
@@ -624,7 +669,7 @@ router.patch('/events/:eventId/pricing', authenticate, requireRole('ORGANIZER', 
   try {
     const eventId = String(req.params.eventId);
     const { ticketTiers } = req.body;
-    const event = await EventModel.findById(eventId);
+    const event = await prisma.event.findUnique({ where: { id: eventId } });
     if (!event) {
       res.status(404).json({ error: 'Event not found' });
       return;
@@ -635,38 +680,48 @@ router.patch('/events/:eventId/pricing', authenticate, requireRole('ORGANIZER', 
     }
 
     let returnedForApproval = false;
+    let finalEvent = event;
     if (Array.isArray(ticketTiers)) {
       const wasLive = event.status === 'LIVE' || event.status === 'SCHEDULED';
-      const check = wasLive ? isMaterialEdit(event.toObject(), { ticketTiers }) : { material: false, changedFields: [] };
+      const check = wasLive
+        ? isMaterialEdit(event as unknown as EventLike, { ticketTiers })
+        : { material: false, changedFields: [] };
+      const updateData: Record<string, unknown> = {
+        ticketTiers,
+        minPriceInr: Math.min(...ticketTiers.map((t: { priceInr: number }) => Number(t.priceInr) || 0)),
+      };
       if (wasLive && check.material) {
-        event.previousSnapshot = {
+        updateData.previousSnapshot = {
           title: event.title,
           minPriceInr: event.minPriceInr,
           ticketTiers: event.ticketTiers,
         };
-        event.status = 'PENDING_APPROVAL';
-        event.submittedAt = new Date();
+        updateData.status = 'PENDING_APPROVAL';
+        updateData.submittedAt = new Date();
         returnedForApproval = true;
       }
 
-      event.set('ticketTiers', ticketTiers);
-      event.minPriceInr = Math.min(...ticketTiers.map((t: { priceInr: number }) => Number(t.priceInr) || 0));
-      await event.save();
+      finalEvent = await prisma.event.update({
+        where: { id: event.id },
+        data: updateData,
+      });
 
       if (returnedForApproval) {
-        await NotificationModel.create({
-          userPgId: 'ADMIN',
-          roleScope: 'ADMIN',
-          type: 'SYSTEM',
-          title: `Pricing Material Edit: ${event.title}`,
-          message: `Ticket pricing/tiers changed (>10%) while LIVE — returned for re-approval.`,
-          actionLabel: 'Inspect Event',
-          link: '/admin/approvals?status=PENDING_APPROVAL',
+        await prisma.notification.create({
+          data: {
+            userPgId: 'ADMIN',
+            roleScope: 'ADMIN',
+            type: 'SYSTEM',
+            title: `Pricing Material Edit: ${finalEvent.title}`,
+            message: `Ticket pricing/tiers changed (>10%) while LIVE — returned for re-approval.`,
+            actionLabel: 'Inspect Event',
+            link: '/admin/approvals?status=PENDING_APPROVAL',
+          },
         });
       }
     }
 
-    res.json({ event, returnedForApproval });
+    res.json({ event: withMongoId(finalEvent), returnedForApproval });
   } catch (err) {
     next(err);
   }
@@ -713,8 +768,13 @@ router.post('/promos', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
 router.get('/attendees', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const orgFilter = req.user!.role === 'ADMIN' ? {} : { organizerPgId: req.user!.id };
-    const events = await EventModel.find(orgFilter).select('_id title').lean();
-    const eventIds = events.map((e) => String(e._id));
+    const events = withMongoIds(
+      await prisma.event.findMany({
+        where: orgFilter,
+        select: { id: true, title: true },
+      })
+    );
+    const eventIds = events.map((e) => e.id);
 
     const bookings = await prisma.booking.findMany({
       where: eventIds.length ? { eventMongoId: { in: eventIds } } : { id: '__none__' },
@@ -744,8 +804,8 @@ router.post('/broadcast', authenticate, requireRole('ORGANIZER', 'ADMIN'), async
 
     const userIds = [...new Set(bookings.map((b) => b.userId).filter(Boolean))] as string[];
     if (userIds.length > 0) {
-      await NotificationModel.insertMany(
-        userIds.map((uid) => ({
+      await prisma.notification.createMany({
+        data: userIds.map((uid) => ({
           userPgId: uid,
           roleScope: 'USER',
           type: 'ORGANIZER',
@@ -753,8 +813,8 @@ router.post('/broadcast', authenticate, requireRole('ORGANIZER', 'ADMIN'), async
           message: String(message),
           actionLabel: 'My Bookings',
           link: '/my-bookings',
-        }))
-      );
+        })),
+      });
     }
 
     res.json({ sentCount: userIds.length });
@@ -827,12 +887,16 @@ router.post('/scanner/verify', authenticate, requireRole('ORGANIZER', 'ADMIN'), 
       include: { booking: true },
     });
 
-    AnalyticsEventModel.create({
-      stage: 'CHECKED_IN',
-      eventId: updated.booking.eventMongoId,
-      organizerPgId: updated.booking.organizerPgId ?? undefined,
-      city: updated.booking.city,
-    }).catch(() => {});
+    prisma.analyticsEvent
+      .create({
+        data: {
+          stage: 'CHECKED_IN',
+          eventId: updated.booking.eventMongoId,
+          organizerPgId: updated.booking.organizerPgId ?? null,
+          city: updated.booking.city,
+        },
+      })
+      .catch(() => {});
 
     res.json({
       valid: true,
@@ -856,8 +920,8 @@ router.get('/refunds-payouts', authenticate, requireRole('ORGANIZER', 'ADMIN'), 
     });
 
     const orgFilter = req.user!.role === 'ADMIN' ? {} : { organizerPgId: req.user!.id };
-    const events = await EventModel.find(orgFilter).select('_id').lean();
-    const eventIds = events.map((e) => String(e._id));
+    const events = await prisma.event.findMany({ where: orgFilter, select: { id: true } });
+    const eventIds = events.map((e) => e.id);
 
     const refunds = await prisma.refund.findMany({
       where: eventIds.length ? { booking: { eventMongoId: { in: eventIds } } } : { id: '__none__' },
@@ -940,17 +1004,23 @@ router.get('/moderation', authenticate, requireRole('ORGANIZER', 'ADMIN'), async
       select: { brandName: true },
     });
     const [reports, strikes] = await Promise.all([
-      ModerationReportModel.find({
-        $or: [
-          { targetOwnerId: req.user!.id },
-          ...(org?.brandName ? [{ organizerName: org.brandName }] : []),
-        ],
-      })
-        .sort({ createdAt: -1 })
-        .lean(),
-      ModerationStrikeModel.find({ subjectType: 'ORGANIZER', subjectId: req.user!.id })
-        .sort({ createdAt: -1 })
-        .lean(),
+      prisma.moderationReport
+        .findMany({
+          where: {
+            OR: [
+              { targetOwnerId: req.user!.id },
+              ...(org?.brandName ? [{ organizerName: org.brandName }] : []),
+            ],
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+        .then(withMongoIds),
+      prisma.moderationStrike
+        .findMany({
+          where: { subjectType: 'ORGANIZER', subjectId: req.user!.id },
+          orderBy: { createdAt: 'desc' },
+        })
+        .then(withMongoIds),
     ]);
     res.json({ reports, strikes });
   } catch (err) {
@@ -965,33 +1035,40 @@ router.post('/appeals', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (
       res.status(400).json({ error: 'reportId and appeal message are required' });
       return;
     }
-    const report = await ModerationReportModel.findById(String(reportId));
-    if (!report) {
+    const existing = await prisma.moderationReport.findUnique({ where: { id: String(reportId) } });
+    if (!existing) {
       res.status(404).json({ error: 'Moderation case not found' });
       return;
     }
-    report.appealStatus = 'PENDING';
-    report.appealMessage = String(message).trim();
-    report.appealedAt = new Date();
-    report.status = 'APPEALED';
-    await report.save();
-
-    await ModerationStrikeModel.updateMany(
-      { reportId: String(report._id) },
-      { $set: { appealStatus: 'PENDING', appealReason: String(message).trim(), appealedAt: new Date() } }
-    );
-
-    await NotificationModel.create({
-      userPgId: 'ADMIN',
-      roleScope: 'ADMIN',
-      type: 'SYSTEM',
-      title: `Organizer Appeal Submitted: ${report.targetTitle}`,
-      message: `${req.user!.name} appealed case ${report.targetTitle}: ${report.appealMessage}`,
-      actionLabel: 'Review Appeal',
-      link: '/admin/moderation?status=APPEALED',
+    const appealMsg = String(message).trim();
+    const report = await prisma.moderationReport.update({
+      where: { id: existing.id },
+      data: {
+        appealStatus: 'PENDING',
+        appealMessage: appealMsg,
+        appealedAt: new Date(),
+        status: 'APPEALED',
+      },
     });
 
-    res.json({ report });
+    await prisma.moderationStrike.updateMany({
+      where: { reportId: report.id },
+      data: { appealStatus: 'PENDING', appealReason: appealMsg, appealedAt: new Date() },
+    });
+
+    await prisma.notification.create({
+      data: {
+        userPgId: 'ADMIN',
+        roleScope: 'ADMIN',
+        type: 'SYSTEM',
+        title: `Organizer Appeal Submitted: ${report.targetTitle}`,
+        message: `${req.user!.name} appealed case ${report.targetTitle}: ${appealMsg}`,
+        actionLabel: 'Review Appeal',
+        link: '/admin/moderation?status=APPEALED',
+      },
+    });
+
+    res.json({ report: withMongoId(report) });
   } catch (err) {
     next(err);
   }

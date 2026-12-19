@@ -78,9 +78,9 @@
 
 Configure the following in production `.env`:
 
-- **Databases & Security**:
-  - `DATABASE_URL` — PostgreSQL 15+ connection string (`npx prisma db push` or `prisma migrate deploy`)
-  - `MONGODB_URI` — MongoDB connection string
+- **Database & Security**:
+  - `DATABASE_URL` — Neon Serverless PostgreSQL connection string (`npx prisma db push` or `prisma migrate deploy`)
+  - `DIRECT_URL` *(optional)* — Direct non-pooled Neon connection URL for Prisma migrations if needed
   - `JWT_SECRET` — strong random 64+ char secret
   - `CLIENT_URL` — allowed CORS origin (e.g. `https://admin.eventghuru.in`)
 - **Razorpay & RazorpayX**:

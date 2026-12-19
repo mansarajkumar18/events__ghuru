@@ -433,8 +433,8 @@ test('Vercel Connectivity QA: root/api status endpoints, env flags, and CORS pre
 
   const healthRes = await fetch(`${baseUrl}/api/health`);
   const healthBody = await healthRes.json();
+  assert.equal(healthBody.database, 'neon-postgresql');
   assert.equal(typeof healthBody.envConfigured?.databaseUrl, 'boolean');
-  assert.equal(typeof healthBody.envConfigured?.mongoUri, 'boolean');
   assert.equal(typeof healthBody.envConfigured?.jwtSecret, 'boolean');
   assert.equal(typeof healthBody.envConfigured?.clientUrl, 'boolean');
 
@@ -498,42 +498,34 @@ test('Vercel api/index.mjs rewrite handler routes /api/events/meta, /api/auth/lo
     const loginErr = await rLogin.json();
     assert.match(loginErr.error, /Email and password are required/i);
 
-    // 3. GET /api/index?__path=events/meta reaches Express eventRoutes /meta handler (not 404; 503 when local Mongo offline)
+    // 3. GET /api/index?__path=events/meta reaches Express eventRoutes /meta handler (not 404; 503 when Postgres offline)
     const rMeta = await fetch(`${gwUrl}/api/index?__path=events/meta`);
     assert.notEqual(rMeta.status, 404);
 
     // 4. GET /api/index?__path=events&city=Chennai&sort=popular preserves query params and reaches eventRoutes / (not 404)
     const rEvents = await fetch(`${gwUrl}/api/index?__path=events&city=Chennai&sort=popular`);
     assert.notEqual(rEvents.status, 404);
-    assert.equal(rEvents.status, 503);
-    const eventsErr = await rEvents.json();
-    assert.match(eventsErr.error, /MongoDB|Database/i);
-    assert.doesNotMatch(eventsErr.error, /buffering timed out/i);
+    assert.ok([200, 503].includes(rEvents.status));
+    if (rEvents.status === 503) {
+      const eventsErr = await rEvents.json();
+      assert.match(eventsErr.error, /PostgreSQL database unavailable/i);
+    }
   } finally {
     await new Promise((r) => gwServer.close(r));
   }
 });
 
-test('MongoDB serverless utility: redacts credentials, detects missing MONGODB_URI on VERCEL=1, and caches cleanly', async () => {
-  const { sanitizeMongoError, connectMongo, getLastMongoError } = await import(
-    '../dist/config/mongo.js'
+test('PostgreSQL Prisma utility: redacts credentials cleanly and tracks sanitized DB errors', async () => {
+  const { sanitizePgError, setLastPgError, getLastPgError } = await import(
+    '../dist/config/postgres.js'
   );
-  const redacted = sanitizeMongoError(
-    new Error('Failed mongodb+srv://adminUser:SuperSecret123@cluster0.xyz.mongodb.net/event_ghuru')
+  const redacted = sanitizePgError(
+    new Error('Failed postgresql://neondb_owner:SuperSecret123@ep-lingering-salad.neon.tech/neondb?sslmode=require')
   );
   assert.doesNotMatch(redacted, /SuperSecret123/);
-  assert.match(redacted, /\*\*\*:\*\*\*@cluster0/);
+  assert.match(redacted, /\*\*\*:\*\*\*@ep-lingering-salad/);
 
-  const prevVercel = process.env.VERCEL;
-  const prevUri = process.env.MONGODB_URI;
-  process.env.VERCEL = '1';
-  delete process.env.MONGODB_URI;
-  try {
-    await assert.rejects(() => connectMongo(), /MONGODB_URI environment variable is missing/i);
-    assert.match(getLastMongoError() || '', /MONGODB_URI environment variable is missing/i);
-  } finally {
-    if (prevVercel === undefined) delete process.env.VERCEL;
-    else process.env.VERCEL = prevVercel;
-    if (prevUri !== undefined) process.env.MONGODB_URI = prevUri;
-  }
+  setLastPgError('Sample sanitized DB error');
+  assert.equal(getLastPgError(), 'Sample sanitized DB error');
+  setLastPgError(null);
 });

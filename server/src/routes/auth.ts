@@ -3,8 +3,6 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../config/postgres.js';
 import { authenticate, signToken, type AuthRequest } from '../middleware/auth.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
 import { extractClientIp, writeAuditLog } from '../services/auditLogService.js';
 import {
   checkAdminLoginIpThrottle,
@@ -113,15 +111,19 @@ router.post('/register', async (req, res, next) => {
 
     await recordSession(req, user.id);
 
-    await NotificationModel.create({
-      userPgId: user.id,
-      roleScope: assignedRole,
-      type: 'SYSTEM',
-      title: 'Welcome to Event Ghuru!',
-      message: 'You earned 100 Ghuru Coins on signup. Explore live events in ' + user.city + '.',
-      actionLabel: 'Explore Events',
-      link: '/explore',
-    });
+    await prisma.notification
+      .create({
+        data: {
+          userPgId: user.id,
+          roleScope: assignedRole,
+          type: 'SYSTEM',
+          title: 'Welcome to Event Ghuru!',
+          message: 'You earned 100 Ghuru Coins on signup. Explore live events in ' + user.city + '.',
+          actionLabel: 'Explore Events',
+          link: '/explore',
+        },
+      })
+      .catch(() => {});
 
     const token = signToken({
       id: user.id,
@@ -326,19 +328,18 @@ router.post('/admin-login', async (req, res, next) => {
       return;
     }
 
-    const secCfg = await PlatformConfigModel.findOne({ key: 'default' })
-      .select('securityConfig')
-      .lean()
+    const secCfg = await prisma.platformConfig
+      .findUnique({ where: { key: 'default' }, select: { securityConfig: true } })
       .catch(() => null);
     const securityConfig = (
-      secCfg as {
-        securityConfig?: {
-          ipAllowlistEnabled?: boolean;
-          superAdminIpAllowlist?: string[];
-          adminSessionTimeoutHours?: number;
-        };
-      } | null
-    )?.securityConfig;
+      secCfg?.securityConfig as
+        | {
+            ipAllowlistEnabled?: boolean;
+            superAdminIpAllowlist?: string[];
+            adminSessionTimeoutHours?: number;
+          }
+        | undefined
+    );
 
     if (
       user.adminSubRole === 'SUPER_ADMIN' &&

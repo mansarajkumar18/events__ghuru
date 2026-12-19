@@ -1,10 +1,6 @@
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
-import { ReviewModel } from '../models/mongo/Review.js';
-import { AnalyticsEventModel } from '../models/mongo/AnalyticsEvent.js';
 import { maskEmail, maskName } from '../utils/privacy.js';
+import { asJsonArray, withMongoId } from '../utils/prismaCompat.js';
 
 const IST_OFFSET_MS = 19800000; // +05:30
 
@@ -276,9 +272,9 @@ export function computePeriodMetrics(params: {
 }
 
 async function resolveEventScope(filters: DashboardQueryFilters) {
-  const mongoFilter: Record<string, unknown> = {};
-  if (filters.city && filters.city !== 'All') mongoFilter.city = filters.city;
-  if (filters.category && filters.category !== 'All') mongoFilter.category = filters.category;
+  const eventWhere: Record<string, unknown> = {};
+  if (filters.city && filters.city !== 'All') eventWhere.city = filters.city;
+  if (filters.category && filters.category !== 'All') eventWhere.category = filters.category;
 
   let organizerUserId: string | null = null;
   if (filters.organizerId && filters.organizerId !== 'All') {
@@ -287,10 +283,16 @@ async function resolveEventScope(filters: DashboardQueryFilters) {
       select: { userId: true },
     });
     organizerUserId = org?.userId ?? filters.organizerId;
-    mongoFilter.organizerPgId = organizerUserId;
+    eventWhere.organizerPgId = organizerUserId;
   }
 
-  const events = await EventModel.find(mongoFilter).lean();
+  const rawEvents = await prisma.event.findMany({ where: eventWhere });
+  const events = rawEvents.map((e) => ({
+    ...withMongoId(e),
+    ticketTiers: asJsonArray<{ name: string; priceInr: number; capacity: number; sold: number }>(
+      e.ticketTiers
+    ),
+  }));
   const hasFilter = Boolean(
     (filters.city && filters.city !== 'All') ||
       (filters.category && filters.category !== 'All') ||
@@ -323,19 +325,21 @@ function buildBookingWhere(
 
 export async function getDashboardFilterOptions() {
   const [config, organizers, distinctEvents] = await Promise.all([
-    PlatformConfigModel.findOne({ key: 'default' }).lean(),
+    prisma.platformConfig.findUnique({ where: { key: 'default' } }),
     prisma.organizerProfile.findMany({
       select: { id: true, userId: true, brandName: true, kycStatus: true },
       orderBy: { brandName: 'asc' },
     }),
-    EventModel.find({}).select('city category').lean(),
+    prisma.event.findMany({ select: { city: true, category: true } }),
   ]);
 
+  const activeCities = asJsonArray<{ name?: string }>(config?.activeCities);
+  const activeCategories = asJsonArray<{ name?: string }>(config?.activeCategories);
   const citySet = new Set<string>(
-    (config?.activeCities || []).map((c) => c.name).filter(Boolean) as string[]
+    activeCities.map((c) => c.name).filter(Boolean) as string[]
   );
   const categorySet = new Set<string>(
-    (config?.activeCategories || []).map((c) => c.name).filter(Boolean) as string[]
+    activeCategories.map((c) => c.name).filter(Boolean) as string[]
   );
   for (const ev of distinctEvents) {
     if (ev.city) citySet.add(ev.city);
@@ -414,7 +418,7 @@ async function fetchPeriodData(
 export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
   const window = resolveDateWindow(filters.range, filters.from, filters.to);
   const compareEnabled = filters.compare !== false;
-  const config = await PlatformConfigModel.findOne({ key: 'default' }).lean();
+  const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
   const defaultCommissionRate = config?.commissionPercent ?? 8.0;
 
   const scope = await resolveEventScope(filters);
@@ -445,11 +449,13 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
     prisma.organizerProfile.count({
       where: { createdAt: { gte: window.start, lte: window.end } },
     }),
-    EventModel.countDocuments({
-      status: 'PENDING_APPROVAL',
-      ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
-      ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
-      ...(scope.organizerUserId ? { organizerPgId: scope.organizerUserId } : {}),
+    prisma.event.count({
+      where: {
+        status: 'PENDING_APPROVAL',
+        ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
+        ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
+        ...(scope.organizerUserId ? { organizerPgId: scope.organizerUserId } : {}),
+      },
     }),
     prisma.organizerProfile.count({ where: { kycStatus: 'PENDING' } }),
     prisma.refund.aggregate({
@@ -457,7 +463,7 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
       _count: { _all: true },
       _sum: { amountInr: true },
     }),
-    ModerationReportModel.countDocuments({ status: 'OPEN' }),
+    prisma.moderationReport.count({ where: { status: 'OPEN' } }),
     prisma.payout.aggregate({
       where: { status: { in: ['SCHEDULED', 'PROCESSING'] } },
       _sum: { amountInr: true },
@@ -619,15 +625,16 @@ export async function getActionRequiredQueue(filters: DashboardQueryFilters): Pr
     webhookFailures,
     reconciliationMismatches,
   ] = await Promise.all([
-    EventModel.find({
-      status: 'PENDING_APPROVAL',
-      ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
-      ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
-      ...(scope.organizerUserId ? { organizerPgId: scope.organizerUserId } : {}),
-    })
-      .sort({ createdAt: 1 })
-      .select('createdAt')
-      .lean(),
+    prisma.event.findMany({
+      where: {
+        status: 'PENDING_APPROVAL',
+        ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
+        ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
+        ...(scope.organizerUserId ? { organizerPgId: scope.organizerUserId } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    }),
     prisma.organizerProfile.findMany({
       where: { kycStatus: 'PENDING' },
       orderBy: { createdAt: 'asc' },
@@ -643,14 +650,16 @@ export async function getActionRequiredQueue(filters: DashboardQueryFilters): Pr
       orderBy: { requestedAt: 'asc' },
       select: { requestedAt: true, amountInr: true },
     }),
-    ModerationReportModel.find({ status: 'OPEN' })
-      .sort({ createdAt: 1 })
-      .select('createdAt')
-      .lean(),
-    ReviewModel.find({ moderationStatus: 'FLAGGED' })
-      .sort({ createdAt: 1 })
-      .select('createdAt')
-      .lean(),
+    prisma.moderationReport.findMany({
+      where: { status: 'OPEN' },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    }),
+    prisma.review.findMany({
+      where: { moderationStatus: 'FLAGGED' },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    }),
     prisma.payout.findMany({
       where: { status: { in: ['FAILED', 'ON_HOLD'] } },
       orderBy: { createdAt: 'asc' },
@@ -1008,7 +1017,7 @@ export async function getLivePulse(filters: DashboardQueryFilters) {
 
 export async function getDashboardPerformance(filters: DashboardQueryFilters) {
   const window = resolveDateWindow(filters.range, filters.from, filters.to);
-  const config = await PlatformConfigModel.findOne({ key: 'default' }).lean();
+  const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
   const defaultCommissionRate = config?.commissionPercent ?? 8.0;
   const scope = await resolveEventScope(filters);
 
@@ -1019,18 +1028,23 @@ export async function getDashboardPerformance(filters: DashboardQueryFilters) {
       prisma.organizerProfile.findMany({
         select: { id: true, userId: true, brandName: true, kycStatus: true, createdAt: true },
       }),
-      ModerationReportModel.find({ status: 'OPEN' }).select('targetId targetType').lean(),
-      AnalyticsEventModel.findOne({}).sort({ createdAt: 1 }).select('createdAt').lean(),
-      AnalyticsEventModel.aggregate([
-        {
-          $match: {
-            createdAt: { $gte: window.start, $lte: window.end },
-            ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
-            ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
-          },
+      prisma.moderationReport.findMany({
+        where: { status: 'OPEN' },
+        select: { targetId: true, targetType: true },
+      }),
+      prisma.analyticsEvent.findFirst({
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
+      }),
+      prisma.analyticsEvent.groupBy({
+        by: ['stage'],
+        where: {
+          createdAt: { gte: window.start, lte: window.end },
+          ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
+          ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
         },
-        { $group: { _id: '$stage', count: { $sum: 1 } } },
-      ]),
+        _count: { _all: true },
+      }),
       prisma.ticket.count({
         where: {
           status: 'USED',
@@ -1158,7 +1172,7 @@ export async function getDashboardPerformance(filters: DashboardQueryFilters) {
   }));
 
   // 4. Real Tracked Booking Funnel
-  const stageCounts = new Map(trackAgg.map((t) => [t._id as string, t.count as number]));
+  const stageCounts = new Map(trackAgg.map((t) => [t.stage, t._count._all]));
   const totalPaymentAttempted = curData.payments.length;
   const totalPaymentSuccess = curData.payments.filter(
     (p) => p.status === 'CAPTURED' || p.status === 'REFUNDED'

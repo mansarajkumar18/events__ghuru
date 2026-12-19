@@ -1,10 +1,8 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
 import { maskBankLast4, maskPan } from '../utils/privacy.js';
+import { asJsonObject } from '../utils/prismaCompat.js';
 import { writeAuditLog } from './auditLogService.js';
 import { resolveDateWindow, toIstDateKey } from './metricsService.js';
 import { createRazorpayXPayout, isRazorpayXConfigured } from './razorpayService.js';
@@ -141,12 +139,10 @@ export function computeOrganizerPayableBreakdown(params: {
 }
 
 export async function getActivePayoutPolicy(): Promise<PayoutPolicy> {
-  const cfg = await PlatformConfigModel.findOne({ key: 'default' })
-    .select('payoutPolicy gstPercent')
-    .lean()
+  const cfg = await prisma.platformConfig
+    .findUnique({ where: { key: 'default' }, select: { payoutPolicy: true, gstPercent: true } })
     .catch(() => null);
-  const pp = (cfg as { payoutPolicy?: Partial<PayoutPolicy>; gstPercent?: number } | null)
-    ?.payoutPolicy;
+  const pp = asJsonObject<Partial<PayoutPolicy>>(cfg?.payoutPolicy);
   return {
     settlementBufferDaysAfterEvent: pp?.settlementBufferDaysAfterEvent ?? 2,
     minimumPayoutThresholdInr: pp?.minimumPayoutThresholdInr ?? 500,
@@ -187,10 +183,13 @@ export async function getOrganizerPayableSummary(organizerUserId: string) {
       },
       select: { disputeAmountInr: true, amountInr: true },
     }),
-    EventModel.find({ organizerPgId: organizerUserId }).select('_id startAt').lean(),
+    prisma.event.findMany({
+      where: { organizerPgId: organizerUserId },
+      select: { id: true, startAt: true },
+    }),
   ]);
 
-  const startMap = new Map(events.map((e) => [String(e._id), e.startAt ?? null]));
+  const startMap = new Map(events.map((e) => [e.id, e.startAt ?? null]));
 
   const refundClawbacksInr = refunds.reduce(
     (s, r) => s + (r.organizerBearInr > 0 ? r.organizerBearInr : r.amountInr),
@@ -222,7 +221,7 @@ export async function previewPayoutRun() {
     prisma.organizerProfile.findMany({
       include: { payouts: true, user: { select: { email: true } } },
     }),
-    EventModel.find({}).select('_id organizerPgId startAt').lean(),
+    prisma.event.findMany({ select: { id: true, organizerPgId: true, startAt: true } }),
     prisma.booking.findMany({
       where: { status: { in: ['CONFIRMED', 'REFUNDED'] }, organizerPgId: { not: null } },
       select: {
@@ -254,7 +253,7 @@ export async function previewPayoutRun() {
     }),
   ]);
 
-  const startMap = new Map(allEvents.map((e) => [String(e._id), e.startAt ?? null]));
+  const startMap = new Map(allEvents.map((e) => [e.id, e.startAt ?? null]));
   const now = new Date();
 
   const eligibleItems: Array<{
@@ -514,15 +513,19 @@ export async function approveAndExecutePayoutBatch(params: {
     });
 
     if (nextStatus !== 'FAILED') {
-      await NotificationModel.create({
-        userPgId: p.organizer.userId,
-        roleScope: 'ORGANIZER',
-        type: 'PAYOUT',
-        title: `Payout ${nextStatus === 'PAID' ? 'Settled' : 'Initiated'}: ₹${p.amountInr.toLocaleString('en-IN')}`,
-        message: `${p.payoutRef} (${p.periodLabel}) via ${mode}${utr ? ` • UTR ${utr}` : ' • Bank statement ready'}.`,
-        actionLabel: 'View Statement',
-        link: '/organizer/payouts',
-      }).catch(() => {});
+      await prisma.notification
+        .create({
+          data: {
+            userPgId: p.organizer.userId,
+            roleScope: 'ORGANIZER',
+            type: 'PAYOUT',
+            title: `Payout ${nextStatus === 'PAID' ? 'Settled' : 'Initiated'}: ₹${p.amountInr.toLocaleString('en-IN')}`,
+            message: `${p.payoutRef} (${p.periodLabel}) via ${mode}${utr ? ` • UTR ${utr}` : ' • Bank statement ready'}.`,
+            actionLabel: 'View Statement',
+            link: '/organizer/payouts',
+          },
+        })
+        .catch(() => {});
     }
 
     results.push({

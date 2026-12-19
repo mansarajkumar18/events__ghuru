@@ -1,14 +1,11 @@
 import { Router } from 'express';
 import { prisma } from '../config/postgres.js';
 import { authenticate, type AuthRequest } from '../middleware/auth.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { ReviewModel } from '../models/mongo/Review.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
 import {
   recalculateEventRating,
   scanReviewTextForFlags,
 } from '../services/moderationService.js';
+import { withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 const router = Router();
 
@@ -56,7 +53,10 @@ router.get('/wishlist', authenticate, async (req: AuthRequest, res, next) => {
       orderBy: { createdAt: 'desc' },
     });
     const eventIds = items.map((i) => i.eventMongoId);
-    const events = await EventModel.find({ _id: { $in: eventIds } }).lean();
+    const events =
+      eventIds.length > 0
+        ? withMongoIds(await prisma.event.findMany({ where: { id: { in: eventIds } } }))
+        : [];
     res.json({ wishlistIds: eventIds, events });
   } catch (err) {
     next(err);
@@ -95,11 +95,12 @@ router.post('/wishlist/:eventMongoId', authenticate, async (req: AuthRequest, re
 
 router.get('/notifications', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const notifications = await NotificationModel.find({ userPgId: req.user!.id })
-      .sort({ createdAt: -1 })
-      .limit(40)
-      .lean();
-    res.json({ notifications });
+    const notifications = await prisma.notification.findMany({
+      where: { userPgId: req.user!.id },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    res.json({ notifications: withMongoIds(notifications) });
   } catch (err) {
     next(err);
   }
@@ -107,10 +108,10 @@ router.get('/notifications', authenticate, async (req: AuthRequest, res, next) =
 
 router.patch('/notifications/read-all', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    await NotificationModel.updateMany(
-      { userPgId: req.user!.id, read: false },
-      { $set: { read: true } }
-    );
+    await prisma.notification.updateMany({
+      where: { userPgId: req.user!.id, read: false },
+      data: { read: true },
+    });
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -119,10 +120,10 @@ router.patch('/notifications/read-all', authenticate, async (req: AuthRequest, r
 
 router.patch('/notifications/:id/read', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    await NotificationModel.updateOne(
-      { _id: String(req.params.id), userPgId: req.user!.id },
-      { $set: { read: true } }
-    );
+    await prisma.notification.updateMany({
+      where: { id: String(req.params.id), userPgId: req.user!.id },
+      data: { read: true },
+    });
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -132,10 +133,15 @@ router.patch('/notifications/:id/read', authenticate, async (req: AuthRequest, r
 router.get('/reviews', async (req, res, next) => {
   try {
     const { eventId } = req.query;
-    const filter: Record<string, unknown> = { moderationStatus: 'PUBLISHED' };
-    if (eventId) filter.eventId = eventId;
-    const raw = await ReviewModel.find(filter).sort({ createdAt: -1 }).limit(30).lean();
-    const reviews = raw.map((r) => ({
+    const raw = await prisma.review.findMany({
+      where: {
+        moderationStatus: 'PUBLISHED',
+        ...(eventId ? { eventId: String(eventId) } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    const reviews = withMongoIds(raw).map((r) => ({
       ...r,
       organizerReply: r.organizerReplyHidden ? undefined : r.organizerReply,
     }));
@@ -153,7 +159,7 @@ router.post('/reviews', authenticate, async (req: AuthRequest, res, next) => {
       return;
     }
 
-    const event = await EventModel.findById(eventId);
+    const event = await prisma.event.findUnique({ where: { id: String(eventId) } });
     if (!event) {
       res.status(404).json({ error: 'Event not found' });
       return;
@@ -163,7 +169,7 @@ router.post('/reviews', authenticate, async (req: AuthRequest, res, next) => {
     const verifiedBooking = await prisma.booking.findFirst({
       where: {
         userId: req.user!.id,
-        eventMongoId: String(event._id),
+        eventMongoId: event.id,
         status: 'CONFIRMED',
       },
       select: { id: true },
@@ -176,41 +182,49 @@ router.post('/reviews', authenticate, async (req: AuthRequest, res, next) => {
     }
 
     const scan = scanReviewTextForFlags(`${title || ''} ${comment}`);
-    const review = await ReviewModel.create({
-      eventId: event._id,
-      eventTitle: event.title,
-      userPgId: req.user!.id,
-      userName: req.user!.name,
-      verifiedBookingId: verifiedBooking.id,
-      rating: Math.min(5, Math.max(1, Number(rating))),
-      title: title || '',
-      comment: String(comment),
-      tags: Array.isArray(tags) ? tags : [],
-      moderationStatus: scan.flagged ? 'FLAGGED' : 'PUBLISHED',
-      autoFlagReasons: scan.reasons,
+    const review = await prisma.review.create({
+      data: {
+        eventId: event.id,
+        eventTitle: event.title,
+        userPgId: req.user!.id,
+        userName: req.user!.name,
+        verifiedBookingId: verifiedBooking.id,
+        rating: Math.min(5, Math.max(1, Number(rating))),
+        title: title ? String(title) : '',
+        comment: String(comment),
+        tags: Array.isArray(tags) ? tags.map(String) : [],
+        moderationStatus: scan.flagged ? 'FLAGGED' : 'PUBLISHED',
+        autoFlagReasons: scan.reasons,
+      },
     });
 
     if (scan.flagged) {
-      await ModerationReportModel.create({
-        targetType: 'REVIEW',
-        targetId: String(review._id),
-        targetTitle: `Auto-flagged review on ${event.title}`,
-        targetOwnerId: req.user!.id,
-        organizerName: event.organizerName,
-        city: event.city,
-        category: event.category,
-        reason: scan.reasons.join('; '),
-        details: String(comment),
-        targetSnapshot: { comment: String(comment), rating: review.rating },
-        reporterPgId: 'SYSTEM_AUTOMOD',
-        reporterName: 'Auto-Moderation Filter',
-        severity: 'MEDIUM',
-        status: 'OPEN',
+      await prisma.moderationReport.create({
+        data: {
+          targetType: 'REVIEW',
+          targetId: review.id,
+          targetTitle: `Auto-flagged review on ${event.title}`,
+          targetOwnerId: req.user!.id,
+          organizerName: event.organizerName,
+          city: event.city,
+          category: event.category,
+          reason: scan.reasons.join('; '),
+          details: String(comment),
+          targetSnapshot: { comment: String(comment), rating: review.rating },
+          reporterPgId: 'SYSTEM_AUTOMOD',
+          reporterName: 'Auto-Moderation Filter',
+          severity: 'MEDIUM',
+          status: 'OPEN',
+        },
       });
     }
 
-    const updatedRating = await recalculateEventRating(event._id);
-    res.status(201).json({ review, flaggedForModeration: scan.flagged, ...updatedRating });
+    const updatedRating = await recalculateEventRating(event.id);
+    res.status(201).json({
+      review: withMongoId(review),
+      flaggedForModeration: scan.flagged,
+      ...updatedRating,
+    });
   } catch (err) {
     next(err);
   }
@@ -225,21 +239,24 @@ router.post('/reports', authenticate, async (req: AuthRequest, res, next) => {
       res.status(400).json({ error: 'targetType, targetId, and reason are required' });
       return;
     }
-    const report = await ModerationReportModel.create({
-      targetType: String(targetType),
-      targetId: String(targetId),
-      targetTitle: String(targetTitle || `${targetType} #${targetId}`),
-      organizerName: organizerName ? String(organizerName) : '',
-      city: city ? String(city) : '',
-      category: category ? String(category) : '',
-      reason: String(reason).trim(),
-      details: details ? String(details).trim() : '',
-      reporterPgId: req.user!.id,
-      reporterName: req.user!.name,
-      severity: String(targetType) === 'IMAGE' || String(targetType) === 'ORGANIZER' ? 'HIGH' : 'MEDIUM',
-      status: 'OPEN',
+    const report = await prisma.moderationReport.create({
+      data: {
+        targetType: String(targetType),
+        targetId: String(targetId),
+        targetTitle: String(targetTitle || `${targetType} #${targetId}`),
+        organizerName: organizerName ? String(organizerName) : '',
+        city: city ? String(city) : '',
+        category: category ? String(category) : '',
+        reason: String(reason).trim(),
+        details: details ? String(details).trim() : '',
+        reporterPgId: req.user!.id,
+        reporterName: req.user!.name,
+        severity:
+          String(targetType) === 'IMAGE' || String(targetType) === 'ORGANIZER' ? 'HIGH' : 'MEDIUM',
+        status: 'OPEN',
+      },
     });
-    res.status(201).json({ report });
+    res.status(201).json({ report: withMongoId(report) });
   } catch (err) {
     next(err);
   }
@@ -252,28 +269,35 @@ router.post('/appeals', authenticate, async (req: AuthRequest, res, next) => {
       res.status(400).json({ error: 'reportId and appeal message are required' });
       return;
     }
-    const report = await ModerationReportModel.findById(String(reportId));
-    if (!report) {
+    const existing = await prisma.moderationReport.findUnique({ where: { id: String(reportId) } });
+    if (!existing) {
       res.status(404).json({ error: 'Moderation report not found' });
       return;
     }
-    report.appealStatus = 'PENDING';
-    report.appealMessage = String(message).trim();
-    report.appealedAt = new Date();
-    report.status = 'APPEALED';
-    await report.save();
-
-    await NotificationModel.create({
-      userPgId: 'ADMIN',
-      roleScope: 'ADMIN',
-      type: 'SYSTEM',
-      title: `Moderation Appeal Submitted: ${report.targetTitle}`,
-      message: `${req.user!.name} appealed moderation action: ${report.appealMessage}`,
-      actionLabel: 'Review Appeal',
-      link: '/admin/moderation?status=APPEALED',
+    const appealMsg = String(message).trim();
+    const report = await prisma.moderationReport.update({
+      where: { id: existing.id },
+      data: {
+        appealStatus: 'PENDING',
+        appealMessage: appealMsg,
+        appealedAt: new Date(),
+        status: 'APPEALED',
+      },
     });
 
-    res.json({ report });
+    await prisma.notification.create({
+      data: {
+        userPgId: 'ADMIN',
+        roleScope: 'ADMIN',
+        type: 'SYSTEM',
+        title: `Moderation Appeal Submitted: ${report.targetTitle}`,
+        message: `${req.user!.name} appealed moderation action: ${appealMsg}`,
+        actionLabel: 'Review Appeal',
+        link: '/admin/moderation?status=APPEALED',
+      },
+    });
+
+    res.json({ report: withMongoId(report) });
   } catch (err) {
     next(err);
   }

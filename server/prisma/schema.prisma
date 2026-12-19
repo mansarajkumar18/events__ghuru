@@ -621,3 +621,339 @@ model SystemIncident {
   @@index([status, startedAt])
   @@index([serviceKey])
 }
+
+// ===================== MIGRATED FROM MONGODB TO NEON POSTGRESQL =====================
+
+model Event {
+  id                        String   @id @default(cuid())
+  slug                      String   @unique
+  title                     String
+  subtitle                  String   @default("")
+  category                  String
+  moodTags                  String[] @default([])
+  city                      String
+  neighborhood              String   @default("")
+  venueName                 String
+  address                   String   @default("")
+  distanceKm                Float    @default(2.5)
+  lat                       Float    @default(13.0358)
+  lng                       Float    @default(80.2442)
+  coverImage                String
+  galleryImages             String[] @default([])
+  dateBadge                 String
+  dateDisplay               String
+  startAt                   DateTime?
+  endAt                     DateTime?
+  timeBucket                String   @default("THIS_WEEKEND")
+  availabilityStatus        String   @default("AVAILABLE")
+  status                    String   @default("LIVE")
+  featured                  Boolean  @default(false)
+  trending                  Boolean  @default(false)
+  reasonTag                 String   @default("Instant QR ticket")
+  minPriceInr               Int
+  ratingAvg                 Float    @default(4.8)
+  ratingCount               Int      @default(120)
+  organizerPgId             String
+  organizerName             String
+  organizerVerified         Boolean  @default(true)
+  description               String
+  highlights                String[] @default([])
+  lineup                    Json     @default("[]")
+  transitInfo               Json     @default("{\"metro\":\"Nandanam Metro (400m)\",\"parking\":\"Valet & Two-Wheeler Parking Available\",\"gatePolicy\":\"Gates open 90 mins prior • Instant QR Entry\"}")
+  sessions                  Json     @default("[]")
+  ticketTiers               Json     @default("[]")
+  addOns                    Json     @default("[]")
+  refundPolicy              String   @default("Free cancellation up to 24 hrs before showtime.")
+  termsAndConditions        String   @default("Standard Event Ghuru entry & venue safety terms apply.")
+  submittedAt               DateTime @default(now())
+  publishAt                 DateTime?
+  reviewedBy                String?
+  reviewedAt                DateTime?
+  approvalNotes             String   @default("")
+  requestedChangesChecklist Json     @default("[]")
+  previousSnapshot          Json?
+  internalNotes             Json     @default("[]")
+  imageModerationStatus     String   @default("UNCHECKED")
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  reviews                   Review[]
+  seatReservations          SeatReservation[]
+
+  @@index([category])
+  @@index([city])
+  @@index([status])
+  @@index([organizerPgId])
+  @@index([startAt])
+  @@index([submittedAt])
+  @@index([status, submittedAt])
+  @@index([city, category, status])
+}
+
+model SeatReservation {
+  id            String    @id @default(cuid())
+  eventId       String
+  event         Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  sessionId     String
+  seatId        String
+  section       String
+  tierId        String
+  row           String
+  number        Int
+  priceInr      Int
+  status        String    @default("AVAILABLE")
+  bookingPgId   String?
+  heldBySession String?
+  heldUntil     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([eventId, sessionId, seatId])
+  @@index([eventId, sessionId])
+}
+
+model Review {
+  id                   String    @id @default(cuid())
+  eventId              String
+  event                Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventTitle           String
+  userPgId             String
+  userName             String
+  verifiedBookingId    String?
+  rating               Int
+  title                String    @default("")
+  comment              String
+  tags                 String[]  @default([])
+  organizerReply       String?
+  organizerReplyAt     DateTime?
+  organizerReplyHidden Boolean   @default(false)
+  moderationStatus     String    @default("PUBLISHED")
+  autoFlagReasons      String[]  @default([])
+  moderatedBy          String?
+  moderatedAt          DateTime?
+  moderationNote       String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([eventId])
+  @@index([moderationStatus])
+  @@index([userPgId])
+}
+
+model ModerationReport {
+  id                   String    @id @default(cuid())
+  targetType           String
+  targetId             String
+  targetTitle          String
+  targetOwnerId        String?
+  organizerName        String    @default("")
+  city                 String    @default("")
+  category             String    @default("")
+  reason               String
+  details              String    @default("")
+  targetSnapshot       Json?
+  evidenceUrls         String[]  @default([])
+  reporterPgId         String?
+  reporterName         String    @default("Community User")
+  severity             String    @default("MEDIUM")
+  status               String    @default("OPEN")
+  actionTaken          String    @default("NONE")
+  resolutionNote       String?
+  resolvedByName       String?
+  resolvedAt           DateTime?
+  appealStatus         String    @default("NONE")
+  appealMessage        String?
+  appealedAt           DateTime?
+  appealResolutionNote String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([targetType, targetId, status])
+  @@index([status, createdAt])
+  @@index([reporterPgId])
+  @@index([severity])
+}
+
+model ModerationStrike {
+  id                 String    @id @default(cuid())
+  subjectType        String
+  subjectId          String
+  subjectName        String
+  reportId           String?
+  severity           String
+  reason             String
+  issuedByAdminId    String?
+  issuedByName       String
+  appealStatus       String    @default("NONE")
+  appealReason       String?
+  appealedAt         DateTime?
+  appealReviewedBy   String?
+  appealReviewedAt   DateTime?
+  appealDecisionNote String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([subjectType, subjectId])
+  @@index([createdAt])
+}
+
+model PlatformConfig {
+  id                          String   @id @default(cuid())
+  key                         String   @unique @default("default")
+  version                     Int      @default(1)
+  commissionPercent           Float    @default(8.0)
+  convenienceFeePercent       Float    @default(6.5)
+  gstPercent                  Float    @default(18.0)
+  highValueRefundThresholdInr Int      @default(5000)
+  pricingEffectiveFrom        DateTime @default(now())
+  payoutPolicy                Json     @default("{\"settlementBufferDaysAfterEvent\":2,\"minimumPayoutThresholdInr\":500,\"tdsPercent\":1.0,\"gstOnCommissionPercent\":18.0}")
+  categoryCommissions         Json     @default("[]")
+  activeCities                Json     @default("[]")
+  activeCategories            Json     @default("[]")
+  featuredBannerSlots         Json     @default("[]")
+  notificationTemplates       Json     @default("[]")
+  cmsPages                    Json     @default("[]")
+  announcementBar             Json     @default("{\"active\":false,\"text\":\"\",\"linkLabel\":\"\",\"linkUrl\":\"\"}")
+  featureFlags                Json     @default("{\"verifiedReviewsOnly\":true,\"allowWalletRefunds\":true,\"autoModerationFilter\":true,\"strictKycPaidEvents\":true,\"bannerAttributionTracking\":true}")
+  maintenanceMode             Json     @default("{\"enabled\":false,\"message\":\"Event Ghuru is undergoing scheduled maintenance. Please check back shortly.\",\"allowAdminBypass\":true}")
+  securityConfig              Json     @default("{\"ipAllowlistEnabled\":false,\"superAdminIpAllowlist\":[],\"adminSessionTimeoutHours\":12,\"alertThresholds\":{\"paymentFailRateWarnPct\":15,\"paymentFailRateCritPct\":30,\"refundSpikeWarnPct\":10,\"webhookSilentHours\":24}}")
+  adminRoles                  Json     @default("[]")
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+}
+
+model SettingsVersion {
+  id             String   @id @default(cuid())
+  configKey      String   @default("default")
+  version        Int
+  snapshotJson   Json
+  changedByEmail String
+  changedByName  String
+  reason         String   @default("")
+  summary        String   @default("")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([configKey, version])
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  userPgId    String   @default("ALL")
+  roleScope   String   @default("USER")
+  type        String   @default("SYSTEM")
+  priority    String   @default("NORMAL")
+  title       String
+  message     String
+  actionLabel String   @default("View")
+  link        String   @default("/")
+  read        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userPgId, read, createdAt])
+  @@index([roleScope, read, createdAt])
+}
+
+model AnalyticsEvent {
+  id            String   @id @default(cuid())
+  stage         String
+  eventId       String?
+  organizerPgId String?
+  city          String?
+  category      String?
+  device        String   @default("DESKTOP")
+  utmSource     String   @default("direct")
+  utmCampaign   String?
+  bannerSlot    String?
+  searchQuery   String?
+  isReturning   Boolean  @default(false)
+  sessionId     String?
+  userPgId      String?
+  createdAt     DateTime @default(now())
+
+  @@index([stage, createdAt])
+  @@index([stage, category, createdAt])
+  @@index([createdAt])
+  @@index([eventId])
+  @@index([city])
+  @@index([category])
+  @@index([utmSource])
+}
+
+model HealthSnapshot {
+  id             String   @id @default(cuid())
+  overall        String
+  services       Json     @default("[]")
+  anomaliesCount Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model ExportJob {
+  id               String    @id @default(cuid())
+  jobId            String    @unique
+  reportType       String
+  format           String
+  filters          Json      @default("{}")
+  columns          String[]  @default([])
+  includePii       Boolean   @default(false)
+  requestedById    String
+  requestedByEmail String
+  status           String    @default("PENDING")
+  rowCount         Int       @default(0)
+  totalsJson       Json      @default("{}")
+  fileName         String
+  mimeType         String
+  fileBase64       String?
+  downloadToken    String
+  expiresAt        DateTime
+  errorMessage     String?
+  createdAt        DateTime  @default(now())
+  completedAt      DateTime?
+
+  @@index([reportType])
+  @@index([requestedById])
+  @@index([status])
+  @@index([expiresAt])
+}
+
+model ScheduledReport {
+  id             String    @id @default(cuid())
+  name           String
+  reportType     String
+  format         String    @default("csv")
+  frequency      String
+  hourIst        Int       @default(8)
+  recipients     String[]  @default([])
+  filters        Json      @default("{}")
+  columns        String[]  @default([])
+  enabled        Boolean   @default(true)
+  lastRunAt      DateTime?
+  lastStatus     String    @default("NEVER")
+  lastError      String?
+  lastTotalsJson Json?
+  nextRunAt      DateTime
+  createdById    String
+  createdByEmail String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([enabled, nextRunAt])
+}
+
+model SavedView {
+  id             String   @id @default(cuid())
+  module         String
+  name           String
+  filters        Json     @default("{}")
+  columns        String[] @default([])
+  isShared       Boolean  @default(false)
+  createdById    String
+  createdByEmail String
+  createdAt      DateTime @default(now())
+
+  @@index([module])
+  @@index([createdById])
+}

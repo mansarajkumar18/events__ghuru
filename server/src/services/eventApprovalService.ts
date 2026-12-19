@@ -1,7 +1,5 @@
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
+import { asJsonArray, withMongoId } from '../utils/prismaCompat.js';
 
 export interface ChecklistItem {
   key: string;
@@ -430,8 +428,9 @@ export function isMaterialEdit(
 }
 
 export async function inspectEventForApproval(eventId: string) {
-  const event = await EventModel.findById(eventId).lean();
-  if (!event) return null;
+  const rawEvent = await prisma.event.findUnique({ where: { id: eventId } });
+  if (!rawEvent) return null;
+  const event = withMongoId(rawEvent);
 
   const [orgProfile, orgEvents, orgBookingsCount, orgRefundsCount, openReports, duplicateMatches, cfg] =
     await Promise.all([
@@ -439,9 +438,10 @@ export async function inspectEventForApproval(eventId: string) {
         where: { userId: event.organizerPgId },
         include: { user: { select: { name: true, email: true, phone: true } } },
       }),
-      EventModel.find({ organizerPgId: event.organizerPgId })
-        .select('title status ratingAvg ratingCount')
-        .lean(),
+      prisma.event.findMany({
+        where: { organizerPgId: event.organizerPgId },
+        select: { id: true, title: true, status: true, ratingAvg: true, ratingCount: true },
+      }),
       prisma.booking.count({
         where: { organizerPgId: event.organizerPgId, status: { in: ['CONFIRMED', 'REFUNDED'] } },
       }),
@@ -451,19 +451,25 @@ export async function inspectEventForApproval(eventId: string) {
           booking: { organizerPgId: event.organizerPgId },
         },
       }),
-      ModerationReportModel.countDocuments({
-        status: 'OPEN',
-        $or: [{ targetId: String(event._id) }, { organizerName: event.organizerName }],
+      prisma.moderationReport.count({
+        where: {
+          status: 'OPEN',
+          OR: [{ targetId: event.id }, { organizerName: event.organizerName }],
+        },
       }),
-      EventModel.find({
-        _id: { $ne: event._id },
-        organizerPgId: event.organizerPgId,
-        $or: [{ title: event.title }, { venueName: event.venueName, dateDisplay: event.dateDisplay }],
-      })
-        .select('title dateDisplay')
-        .limit(5)
-        .lean(),
-      PlatformConfigModel.findOne({ key: 'default' }).lean(),
+      prisma.event.findMany({
+        where: {
+          id: { not: event.id },
+          organizerPgId: event.organizerPgId,
+          OR: [
+            { title: event.title },
+            { AND: [{ venueName: event.venueName }, { dateDisplay: event.dateDisplay }] },
+          ],
+        },
+        select: { title: true, dateDisplay: true },
+        take: 5,
+      }),
+      prisma.platformConfig.findUnique({ where: { key: 'default' } }),
     ]);
 
   const liveEvents = orgEvents.filter((e) => e.status === 'LIVE');
@@ -478,7 +484,7 @@ export async function inspectEventForApproval(eventId: string) {
     brandName: orgProfile?.brandName ?? event.organizerName,
     gstinPresent: Boolean(orgProfile?.gstin),
     panPresent: Boolean(orgProfile?.pan),
-    pastEventsCount: orgEvents.filter((e) => String(e._id) !== String(event._id)).length,
+    pastEventsCount: orgEvents.filter((e) => e.id !== event.id).length,
     liveEventsCount: liveEvents.length,
     avgRating,
     totalBookings: orgBookingsCount,
@@ -494,8 +500,15 @@ export async function inspectEventForApproval(eventId: string) {
     gstPercent: cfg?.gstPercent ?? 18.0,
   };
 
+  const eventLike: EventLike = {
+    ...event,
+    lineup: asJsonArray(event.lineup),
+    sessions: asJsonArray(event.sessions),
+    ticketTiers: asJsonArray(event.ticketTiers),
+  } as unknown as EventLike;
+
   const checklist = evaluateAutoChecklist({
-    event,
+    event: eventLike,
     organizer: organizerSummary,
     duplicateMatches,
     platformConfig,
@@ -503,7 +516,7 @@ export async function inspectEventForApproval(eventId: string) {
   });
 
   const risk = computeRiskScore({
-    event,
+    event: eventLike,
     organizer: organizerSummary,
     checklist,
     duplicateCount: duplicateMatches.length,
@@ -511,7 +524,7 @@ export async function inspectEventForApproval(eventId: string) {
 
   const diff = computeEventDiff(
     event.previousSnapshot as Record<string, unknown> | null,
-    event
+    eventLike
   );
 
   return {

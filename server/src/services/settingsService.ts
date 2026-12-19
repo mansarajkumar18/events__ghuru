@@ -1,7 +1,5 @@
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
-import { SettingsVersionModel } from '../models/mongo/SettingsVersion.js';
+import { withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 export function resolveEffectiveCommissionRate(params: {
   globalPercent: number;
@@ -181,13 +179,13 @@ export function validatePromoEligibility(params: {
 }
 
 export async function getCityOrCategoryImpact(kind: 'CITY' | 'CATEGORY', name: string) {
-  const filter = kind === 'CITY' ? { city: name } : { category: name };
+  const where = kind === 'CITY' ? { city: name } : { category: name };
   const [totalEvents, liveEvents, matchingEvents] = await Promise.all([
-    EventModel.countDocuments(filter),
-    EventModel.countDocuments({ ...filter, status: 'LIVE' }),
-    EventModel.find(filter).select('_id').lean(),
+    prisma.event.count({ where }),
+    prisma.event.count({ where: { ...where, status: 'LIVE' } }),
+    prisma.event.findMany({ where, select: { id: true } }),
   ]);
-  const eventIds = matchingEvents.map((e) => String(e._id));
+  const eventIds = matchingEvents.map((e) => e.id);
   const confirmedBookings = eventIds.length
     ? await prisma.booking.count({
         where: { eventMongoId: { in: eventIds }, status: 'CONFIRMED' },
@@ -207,33 +205,33 @@ export async function getCityOrCategoryImpact(kind: 'CITY' | 'CATEGORY', name: s
 }
 
 export async function getSettingsOverview() {
-  const [config, versions, coupons, organizers] = await Promise.all([
-    PlatformConfigModel.findOne({ key: 'default' }).lean(),
-    SettingsVersionModel.find({ configKey: 'default' })
-      .sort({ version: -1 })
-      .limit(20)
-      .lean(),
+  const [rawConfig, rawVersions, coupons, organizers, liveCounts] = await Promise.all([
+    prisma.platformConfig.findUnique({ where: { key: 'default' } }),
+    prisma.settingsVersion.findMany({
+      where: { configKey: 'default' },
+      orderBy: { version: 'desc' },
+      take: 20,
+    }),
     prisma.promoCode.findMany({ orderBy: { createdAt: 'desc' } }),
     prisma.organizerProfile.findMany({ select: { id: true, userId: true, brandName: true } }),
-  ]);
-
-  const liveCounts = await EventModel.aggregate([
-    { $match: { status: 'LIVE' } },
-    { $group: { _id: { city: '$city', category: '$category' }, count: { $sum: 1 } } },
+    prisma.event.groupBy({
+      by: ['city', 'category'],
+      where: { status: 'LIVE' },
+      _count: { _all: true },
+    }),
   ]);
 
   const cityLiveMap = new Map<string, number>();
   const catLiveMap = new Map<string, number>();
   for (const row of liveCounts) {
-    const city = (row._id as { city?: string })?.city;
-    const cat = (row._id as { category?: string })?.category;
-    if (city) cityLiveMap.set(city, (cityLiveMap.get(city) || 0) + (row.count || 0));
-    if (cat) catLiveMap.set(cat, (catLiveMap.get(cat) || 0) + (row.count || 0));
+    if (row.city) cityLiveMap.set(row.city, (cityLiveMap.get(row.city) || 0) + row._count._all);
+    if (row.category)
+      catLiveMap.set(row.category, (catLiveMap.get(row.category) || 0) + row._count._all);
   }
 
   return {
-    config,
-    versions,
+    config: rawConfig ? withMongoId(rawConfig) : null,
+    versions: withMongoIds(rawVersions),
     coupons,
     organizers,
     liveCounts: {

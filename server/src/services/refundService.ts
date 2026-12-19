@@ -1,9 +1,6 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
 import { ADMIN_PERMISSIONS } from '../constants/permissions.js';
 import { hasAdminPermission, type AuthUser } from '../middleware/auth.js';
 import { maskEmail, maskName } from '../utils/privacy.js';
@@ -104,11 +101,11 @@ export function computeRefundBreakup(params: {
 
 async function getHighValueThresholdInr(): Promise<number> {
   try {
-    const cfg = await PlatformConfigModel.findOne({ key: 'default' })
-      .select('highValueRefundThresholdInr')
-      .lean();
-    const val = (cfg as { highValueRefundThresholdInr?: number } | null)
-      ?.highValueRefundThresholdInr;
+    const cfg = await prisma.platformConfig.findUnique({
+      where: { key: 'default' },
+      select: { highValueRefundThresholdInr: true },
+    });
+    const val = cfg?.highValueRefundThresholdInr;
     return typeof val === 'number' && val > 0 ? val : 5000;
   } catch {
     return 5000;
@@ -235,44 +232,50 @@ export async function notifyRefundStage(params: {
   if (params.userId) {
     if (params.stage === 'INITIATED') {
       ops.push(
-        NotificationModel.create({
-          userPgId: params.userId,
-          roleScope: 'USER',
-          type: 'REFUND',
-          title: `Refund Initiated: ₹${params.amountInr.toLocaleString('en-IN')}`,
-          message: `Your refund for ${params.eventTitle} (${params.bookingCode}) has been sent to Razorpay. Bank credit typically takes 5–7 business days.`,
-          actionLabel: 'My Bookings',
-          link: '/my-bookings',
+        prisma.notification.create({
+          data: {
+            userPgId: params.userId,
+            roleScope: 'USER',
+            type: 'REFUND',
+            title: `Refund Initiated: ₹${params.amountInr.toLocaleString('en-IN')}`,
+            message: `Your refund for ${params.eventTitle} (${params.bookingCode}) has been sent to Razorpay. Bank credit typically takes 5–7 business days.`,
+            actionLabel: 'My Bookings',
+            link: '/my-bookings',
+          },
         })
       );
     } else if (params.stage === 'PROCESSED' || params.stage === 'CREDITED') {
       ops.push(
-        NotificationModel.create({
-          userPgId: params.userId,
-          roleScope: 'USER',
-          type: 'REFUND',
-          title:
-            params.refundMethod === 'GHURU_COINS'
-              ? `Ghuru Coins Credited: +${params.amountInr}`
-              : `Refund Processed: ₹${params.amountInr.toLocaleString('en-IN')}`,
-          message:
-            params.refundMethod === 'GHURU_COINS'
-              ? `₹${params.amountInr.toLocaleString('en-IN')} credited instantly to your Ghuru Coins wallet for ${params.bookingCode}.`
-              : `Your refund of ₹${params.amountInr.toLocaleString('en-IN')} for ${params.eventTitle} (${params.bookingCode}) is processed by Razorpay and will reflect in 5–7 business days.`,
-          actionLabel: 'My Bookings',
-          link: '/my-bookings',
+        prisma.notification.create({
+          data: {
+            userPgId: params.userId,
+            roleScope: 'USER',
+            type: 'REFUND',
+            title:
+              params.refundMethod === 'GHURU_COINS'
+                ? `Ghuru Coins Credited: +${params.amountInr}`
+                : `Refund Processed: ₹${params.amountInr.toLocaleString('en-IN')}`,
+            message:
+              params.refundMethod === 'GHURU_COINS'
+                ? `₹${params.amountInr.toLocaleString('en-IN')} credited instantly to your Ghuru Coins wallet for ${params.bookingCode}.`
+                : `Your refund of ₹${params.amountInr.toLocaleString('en-IN')} for ${params.eventTitle} (${params.bookingCode}) is processed by Razorpay and will reflect in 5–7 business days.`,
+            actionLabel: 'My Bookings',
+            link: '/my-bookings',
+          },
         })
       );
     } else if (params.stage === 'REJECTED') {
       ops.push(
-        NotificationModel.create({
-          userPgId: params.userId,
-          roleScope: 'USER',
-          type: 'REFUND',
-          title: `Refund Request Declined (${params.bookingCode})`,
-          message: `Your refund request for ${params.eventTitle} was declined: ${params.reason || 'Policy exception declined'}.`,
-          actionLabel: 'View Booking',
-          link: '/my-bookings',
+        prisma.notification.create({
+          data: {
+            userPgId: params.userId,
+            roleScope: 'USER',
+            type: 'REFUND',
+            title: `Refund Request Declined (${params.bookingCode})`,
+            message: `Your refund request for ${params.eventTitle} was declined: ${params.reason || 'Policy exception declined'}.`,
+            actionLabel: 'View Booking',
+            link: '/my-bookings',
+          },
         })
       );
     }
@@ -284,28 +287,32 @@ export async function notifyRefundStage(params: {
     (params.organizerBearInr || 0) > 0
   ) {
     ops.push(
-      NotificationModel.create({
-        userPgId: params.organizerUserId,
-        roleScope: 'ORGANIZER',
-        type: 'REFUND',
-        title: `Payout Impact: -₹${(params.organizerBearInr || 0).toLocaleString('en-IN')} (${params.bookingCode})`,
-        message: `Refund processed for ${params.eventTitle} (${params.bookingCode}). Organizer net payable adjusted by -₹${(params.organizerBearInr || 0).toLocaleString('en-IN')} (carries forward if current cycle already settled).`,
-        actionLabel: 'View Payouts',
-        link: '/organizer/refunds-payouts',
+      prisma.notification.create({
+        data: {
+          userPgId: params.organizerUserId,
+          roleScope: 'ORGANIZER',
+          type: 'REFUND',
+          title: `Payout Impact: -₹${(params.organizerBearInr || 0).toLocaleString('en-IN')} (${params.bookingCode})`,
+          message: `Refund processed for ${params.eventTitle} (${params.bookingCode}). Organizer net payable adjusted by -₹${(params.organizerBearInr || 0).toLocaleString('en-IN')} (carries forward if current cycle already settled).`,
+          actionLabel: 'View Payouts',
+          link: '/organizer/refunds-payouts',
+        },
       })
     );
   }
 
   if (params.stage === 'FAILED') {
     ops.push(
-      NotificationModel.create({
-        userPgId: 'ADMIN',
-        roleScope: 'ADMIN',
-        type: 'SYSTEM',
-        title: `Razorpay Refund Failed: ${params.bookingCode}`,
-        message: `Refund of ₹${params.amountInr.toLocaleString('en-IN')} failed at Razorpay: ${params.reason || 'Gateway error'}.`,
-        actionLabel: 'Retry Refund',
-        link: '/admin/refunds?status=FAILED',
+      prisma.notification.create({
+        data: {
+          userPgId: 'ADMIN',
+          roleScope: 'ADMIN',
+          type: 'SYSTEM',
+          title: `Razorpay Refund Failed: ${params.bookingCode}`,
+          message: `Refund of ₹${params.amountInr.toLocaleString('en-IN')} failed at Razorpay: ${params.reason || 'Gateway error'}.`,
+          actionLabel: 'Retry Refund',
+          link: '/admin/refunds?status=FAILED',
+        },
       })
     );
   }
@@ -982,7 +989,10 @@ export async function syncRefundStatusFromRazorpay(refundId: string) {
 }
 
 export async function previewCancelledEventBulkRefund(eventMongoId: string) {
-  const event = await EventModel.findById(eventMongoId).select('title city status organizerPgId').lean();
+  const event = await prisma.event.findUnique({
+    where: { id: eventMongoId },
+    select: { title: true, city: true, status: true, organizerPgId: true },
+  });
   if (!event) return { status: 404, error: 'Event not found' };
 
   const bookings = await prisma.booking.findMany({

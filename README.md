@@ -1,17 +1,16 @@
-# Event Ghuru — MERN + PostgreSQL Marketplace
+# Event Ghuru — React + Node.js + Neon PostgreSQL Marketplace
 
-Full-stack **MERN + PostgreSQL** conversion of all 38 Event Ghuru design system screens across the **Customer Marketplace**, **Organizer Studio**, and **Admin Control Center**.
+Full-stack conversion of Event Ghuru across the **Customer Marketplace**, **Organizer Studio**, and **Admin Control Center**, backed by **Neon Serverless PostgreSQL** + **Prisma ORM**.
 
-## Dual-Database Architecture
+## Database Architecture
 
-| Database | ORM / ODM | Owned Domain Data |
+| Database | ORM | Owned Domain Data |
 |---|---|---|
-| **PostgreSQL** | **Prisma** (`server/prisma/schema.prisma`) | ACID transactional models: `User`, `OrganizerProfile`, `Booking`, `Ticket`, `Payment`, `Refund`, `Payout`, `WishlistItem`, `PromoCode` |
-| **MongoDB** | **Mongoose** (`server/src/models/mongo/`) | Flexible document models: `Event` (sessions, tiers, add-ons, lineup, transit), `SeatReservation`, `Review`, `Notification`, `ModerationReport`, `PlatformConfig` |
+| **Neon PostgreSQL** | **Prisma** (`server/prisma/schema.prisma`) | All relational & JSONB entities: `User`, `OrganizerProfile`, `Booking`, `Ticket`, `Payment`, `Refund`, `Payout`, `WishlistItem`, `PromoCode`, `Event`, `SeatReservation`, `Review`, `Notification`, `ModerationReport`, `PlatformConfig`, `AnalyticsEvent`, `HealthSnapshot`, `ExportJob`, `ScheduledReport`, `SavedView`, `AdminAuditLog` |
 
 ## Prerequisites & Local Setup
 
-1. **Start PostgreSQL & MongoDB** (or update `.env` with cloud Postgres/Neon + MongoDB Atlas URIs):
+1. **Configure `.env`** with your Neon Serverless PostgreSQL `DATABASE_URL` (and optional `DIRECT_URL`) or run local PostgreSQL:
    ```bash
    docker compose up -d
    ```
@@ -19,7 +18,7 @@ Full-stack **MERN + PostgreSQL** conversion of all 38 Event Ghuru design system 
    ```bash
    npm run install:all
    ```
-3. **Generate Prisma client, push schema & seed both databases**:
+3. **Generate Prisma client, push schema & seed PostgreSQL**:
    ```bash
    npm run db:generate
    npm run db:push

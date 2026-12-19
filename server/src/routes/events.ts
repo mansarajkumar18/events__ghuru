@@ -1,47 +1,40 @@
 import { Router } from 'express';
-import { connectMongo, getLastMongoError } from '../config/mongo.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { SeatReservationModel } from '../models/mongo/SeatReservation.js';
-import { ReviewModel } from '../models/mongo/Review.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
-import { AnalyticsEventModel } from '../models/mongo/AnalyticsEvent.js';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../config/postgres.js';
 import { isBannerScheduledActive } from '../services/settingsService.js';
+import { asJsonArray, asJsonObject, withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 const router = Router();
 
-router.use(async (_req, res, next) => {
-  if (process.env.NODE_ENV === 'test') {
-    next();
-    return;
-  }
-  try {
-    await connectMongo();
-    next();
-  } catch (err) {
-    res.status(503).json({
-      error: `MongoDB connection unavailable: ${getLastMongoError() || (err instanceof Error ? err.message : 'Connection failed')}`,
-      code: 'MONGODB_UNAVAILABLE',
-    });
-  }
-});
-
 router.get('/meta', async (req, res, next) => {
   try {
-    const config = await PlatformConfigModel.findOne({ key: 'default' }).lean();
+    const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
     const now = new Date();
     const filterCity = typeof req.query.city === 'string' ? req.query.city : undefined;
     const filterCategory = typeof req.query.category === 'string' ? req.query.category : undefined;
     const filterAudience = typeof req.query.audience === 'string' ? req.query.audience : undefined;
 
-    const cities = (config?.activeCities ?? [])
+    const cities = asJsonArray<{ launchState?: string; active?: boolean; displayOrder?: number }>(
+      config?.activeCities
+    )
       .filter((c) => c.launchState !== 'HIDDEN' && c.active !== false)
       .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
 
-    const categories = (config?.activeCategories ?? [])
+    const categories = asJsonArray<{ launchState?: string; active?: boolean; displayOrder?: number }>(
+      config?.activeCategories
+    )
       .filter((c) => c.launchState !== 'HIDDEN' && c.active !== false)
       .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
 
-    const featuredBanners = (config?.featuredBannerSlots ?? [])
+    const featuredBanners = asJsonArray<{
+      active?: boolean | null;
+      startAt?: Date | string | null;
+      endAt?: Date | string | null;
+      city?: string | null;
+      category?: string | null;
+      audience?: string | null;
+      displayOrder?: number;
+    }>(config?.featuredBannerSlots)
       .filter((b) =>
         isBannerScheduledActive(b, now, {
           city: filterCity,
@@ -51,19 +44,27 @@ router.get('/meta', async (req, res, next) => {
       )
       .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
 
+    const announcementBar = asJsonObject<{
+      active?: boolean;
+      startAt?: string;
+      endAt?: string;
+    }>(config?.announcementBar);
+
     const announcementActive =
-      Boolean(config?.announcementBar?.active) &&
-      (!config?.announcementBar?.startAt || new Date(config.announcementBar.startAt) <= now) &&
-      (!config?.announcementBar?.endAt || new Date(config.announcementBar.endAt) >= now);
+      Boolean(announcementBar?.active) &&
+      (!announcementBar?.startAt || new Date(announcementBar.startAt) <= now) &&
+      (!announcementBar?.endAt || new Date(announcementBar.endAt) >= now);
+
+    const cmsPages = asJsonArray<{ slug?: string; title?: string; body?: string }>(config?.cmsPages);
 
     res.json({
       cities,
       categories,
       featuredBanners,
-      announcementBar: announcementActive ? config?.announcementBar : null,
+      announcementBar: announcementActive ? announcementBar : null,
       featureFlags: config?.featureFlags ?? null,
       maintenanceMode: config?.maintenanceMode ?? { enabled: false },
-      cmsPages: (config?.cmsPages ?? []).map((p) => ({ slug: p.slug, title: p.title, body: p.body })),
+      cmsPages: cmsPages.map((p) => ({ slug: p.slug, title: p.title, body: p.body })),
       commissionPercent: config?.commissionPercent ?? 8.0,
       convenienceFeePercent: config?.convenienceFeePercent ?? 6.5,
       gstPercent: config?.gstPercent ?? 18.0,
@@ -89,57 +90,56 @@ router.get('/', async (req, res, next) => {
       limit = '50',
     } = req.query;
 
-    const filter: Record<string, unknown> = { status: 'LIVE' };
+    const where: Prisma.EventWhereInput = { status: 'LIVE' };
 
     if (city && city !== 'All') {
-      filter.city = String(city);
+      where.city = String(city);
     }
     if (category && category !== 'All') {
-      filter.category = String(category);
+      where.category = String(category);
     }
     if (mood) {
-      filter.moodTags = { $in: [String(mood)] };
+      where.moodTags = { has: String(mood) };
     }
     if (timeBucket) {
-      filter.timeBucket = String(timeBucket);
+      where.timeBucket = String(timeBucket);
     }
     if (freeOnly === 'true') {
-      filter.minPriceInr = 0;
+      where.minPriceInr = 0;
     } else if (priceMax) {
-      filter.minPriceInr = { $lte: Number(priceMax) };
+      where.minPriceInr = { lte: Number(priceMax) };
     }
     if (featured === 'true') {
-      filter.featured = true;
+      where.featured = true;
     }
     if (trending === 'true') {
-      filter.trending = true;
+      where.trending = true;
     }
-    if (q) {
-      const escaped = String(q)
-        .trim()
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(escaped, 'i');
-      filter.$or = [
-        { title: regex },
-        { subtitle: regex },
-        { category: regex },
-        { venueName: regex },
-        { neighborhood: regex },
-        { city: regex },
-        { organizerName: regex },
+    if (q && String(q).trim()) {
+      const term = String(q).trim();
+      where.OR = [
+        { title: { contains: term, mode: 'insensitive' } },
+        { subtitle: { contains: term, mode: 'insensitive' } },
+        { category: { contains: term, mode: 'insensitive' } },
+        { venueName: { contains: term, mode: 'insensitive' } },
+        { neighborhood: { contains: term, mode: 'insensitive' } },
+        { city: { contains: term, mode: 'insensitive' } },
+        { organizerName: { contains: term, mode: 'insensitive' } },
       ];
     }
 
-    let sortObj: Record<string, 1 | -1> = { ratingCount: -1 };
-    if (sort === 'price_asc') sortObj = { minPriceInr: 1 };
-    if (sort === 'price_desc') sortObj = { minPriceInr: -1 };
-    if (sort === 'rating') sortObj = { ratingAvg: -1 };
-    if (sort === 'newest') sortObj = { createdAt: -1 };
+    let orderBy: Prisma.EventOrderByWithRelationInput = { ratingCount: 'desc' };
+    if (sort === 'price_asc') orderBy = { minPriceInr: 'asc' };
+    if (sort === 'price_desc') orderBy = { minPriceInr: 'desc' };
+    if (sort === 'rating') orderBy = { ratingAvg: 'desc' };
+    if (sort === 'newest') orderBy = { createdAt: 'desc' };
 
-    const events = await EventModel.find(filter)
-      .sort(sortObj)
-      .limit(Math.min(Number(limit) || 50, 100))
-      .lean();
+    const rawEvents = await prisma.event.findMany({
+      where,
+      orderBy,
+      take: Math.min(Number(limit) || 50, 100),
+    });
+    const events = withMongoIds(rawEvents);
 
     const ua = req.header('user-agent') || '';
     const device = /mobile|android|iphone/i.test(ua)
@@ -150,22 +150,30 @@ router.get('/', async (req, res, next) => {
     const utmSource = typeof req.query.utm_source === 'string' ? req.query.utm_source : 'direct';
 
     if (q && String(q).trim() && events.length === 0) {
-      AnalyticsEventModel.create({
-        stage: 'SEARCH_ZERO_RESULTS',
-        searchQuery: String(q).trim().toLowerCase(),
-        city: city && city !== 'All' ? String(city) : 'All',
-        category: category && category !== 'All' ? String(category) : 'All',
-        device,
-        utmSource,
-      }).catch(() => {});
+      prisma.analyticsEvent
+        .create({
+          data: {
+            stage: 'SEARCH_ZERO_RESULTS',
+            searchQuery: String(q).trim().toLowerCase(),
+            city: city && city !== 'All' ? String(city) : 'All',
+            category: category && category !== 'All' ? String(category) : 'All',
+            device,
+            utmSource,
+          },
+        })
+        .catch(() => {});
     } else if (events.length > 0) {
-      AnalyticsEventModel.create({
-        stage: 'EVENT_VIEW',
-        city: city && city !== 'All' ? String(city) : undefined,
-        category: category && category !== 'All' ? String(category) : undefined,
-        device,
-        utmSource,
-      }).catch(() => {});
+      prisma.analyticsEvent
+        .create({
+          data: {
+            stage: 'EVENT_VIEW',
+            city: city && city !== 'All' ? String(city) : null,
+            category: category && category !== 'All' ? String(category) : null,
+            device,
+            utmSource,
+          },
+        })
+        .catch(() => {});
     }
 
     res.json({ events, total: events.length });
@@ -189,16 +197,18 @@ router.post('/track', async (req, res, next) => {
       : /ipad|tablet/i.test(ua)
         ? 'TABLET'
         : 'DESKTOP';
-    await AnalyticsEventModel.create({
-      stage: String(stage),
-      eventId: eventId ? String(eventId) : undefined,
-      city: city ? String(city) : undefined,
-      category: category ? String(category) : undefined,
-      device,
-      utmSource: utmSource ? String(utmSource) : 'direct',
-      utmCampaign: utmCampaign ? String(utmCampaign) : null,
-      bannerSlot: bannerSlot ? String(bannerSlot) : null,
-      isReturning: Boolean(isReturning),
+    await prisma.analyticsEvent.create({
+      data: {
+        stage: String(stage),
+        eventId: eventId ? String(eventId) : null,
+        city: city ? String(city) : null,
+        category: category ? String(category) : null,
+        device,
+        utmSource: utmSource ? String(utmSource) : 'direct',
+        utmCampaign: utmCampaign ? String(utmCampaign) : null,
+        bannerSlot: bannerSlot ? String(bannerSlot) : null,
+        isReturning: Boolean(isReturning),
+      },
     });
     res.status(201).json({ tracked: true });
   } catch (err) {
@@ -209,25 +219,23 @@ router.post('/track', async (req, res, next) => {
 router.get('/:idOrSlug', async (req, res, next) => {
   try {
     const { idOrSlug } = req.params;
-    const isObjectId = /^[0-9a-fA-F]{24}$/.test(idOrSlug);
-    const event = await EventModel.findOne(
-      isObjectId ? { _id: idOrSlug } : { slug: idOrSlug }
-    ).lean();
+    const rawEvent = await prisma.event.findFirst({
+      where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
+    });
 
-    if (!event) {
+    if (!rawEvent) {
       res.status(404).json({ error: 'Event not found' });
       return;
     }
+    const event = withMongoId(rawEvent);
 
-    const rawReviews = await ReviewModel.find({
-      eventId: event._id,
-      moderationStatus: 'PUBLISHED',
-    })
-      .sort({ createdAt: -1 })
-      .limit(20)
-      .lean();
+    const rawReviews = await prisma.review.findMany({
+      where: { eventId: rawEvent.id, moderationStatus: 'PUBLISHED' },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
 
-    const reviews = rawReviews.map((r) => ({
+    const reviews = withMongoIds(rawReviews).map((r) => ({
       ...r,
       organizerReply: r.organizerReplyHidden ? undefined : r.organizerReply,
     }));
@@ -238,17 +246,21 @@ router.get('/:idOrSlug', async (req, res, next) => {
       : /ipad|tablet/i.test(ua)
         ? 'TABLET'
         : 'DESKTOP';
-    AnalyticsEventModel.create({
-      stage: 'EVENT_DETAIL',
-      eventId: String(event._id),
-      organizerPgId: event.organizerPgId,
-      city: event.city,
-      category: event.category,
-      device,
-      utmSource: typeof req.query.utm_source === 'string' ? req.query.utm_source : 'direct',
-      utmCampaign: typeof req.query.utm_campaign === 'string' ? req.query.utm_campaign : null,
-      bannerSlot: typeof req.query.banner === 'string' ? req.query.banner : null,
-    }).catch(() => {});
+    prisma.analyticsEvent
+      .create({
+        data: {
+          stage: 'EVENT_DETAIL',
+          eventId: rawEvent.id,
+          organizerPgId: rawEvent.organizerPgId,
+          city: rawEvent.city,
+          category: rawEvent.category,
+          device,
+          utmSource: typeof req.query.utm_source === 'string' ? req.query.utm_source : 'direct',
+          utmCampaign: typeof req.query.utm_campaign === 'string' ? req.query.utm_campaign : null,
+          bannerSlot: typeof req.query.banner === 'string' ? req.query.banner : null,
+        },
+      })
+      .catch(() => {});
 
     res.json({ event, reviews });
   } catch (err) {
@@ -262,17 +274,17 @@ router.get('/:id/seats', async (req, res, next) => {
     const sessionId = String(req.query.sessionId || 'sess-1');
     const now = new Date();
 
-    // Release expired holds cleanly
-    await SeatReservationModel.updateMany(
-      { eventId: id, sessionId, status: 'HELD', heldUntil: { $lt: now } },
-      { $set: { status: 'AVAILABLE', heldBySession: null, heldUntil: null } }
-    );
+    await prisma.seatReservation.updateMany({
+      where: { eventId: id, sessionId, status: 'HELD', heldUntil: { lt: now } },
+      data: { status: 'AVAILABLE', heldBySession: null, heldUntil: null },
+    });
 
-    const seats = await SeatReservationModel.find({ eventId: id, sessionId })
-      .sort({ section: 1, row: 1, number: 1 })
-      .lean();
+    const seats = await prisma.seatReservation.findMany({
+      where: { eventId: id, sessionId },
+      orderBy: [{ section: 'asc' }, { row: 'asc' }, { number: 'asc' }],
+    });
 
-    res.json({ seats });
+    res.json({ seats: withMongoIds(seats) });
   } catch (err) {
     next(err);
   }
@@ -288,23 +300,21 @@ router.post('/:id/seats/hold', async (req, res, next) => {
     }
 
     const heldUntil = new Date(Date.now() + 10 * 60 * 1000);
-    const result = await SeatReservationModel.updateMany(
-      {
+    const result = await prisma.seatReservation.updateMany({
+      where: {
         eventId: id,
-        sessionId,
-        seatId: { $in: seatIds },
-        status: { $in: ['AVAILABLE', 'HELD'] },
+        sessionId: String(sessionId),
+        seatId: { in: seatIds.map(String) },
+        status: { in: ['AVAILABLE', 'HELD'] },
       },
-      {
-        $set: {
-          status: 'HELD',
-          heldBySession: holdToken || 'guest',
-          heldUntil,
-        },
-      }
-    );
+      data: {
+        status: 'HELD',
+        heldBySession: holdToken ? String(holdToken) : 'guest',
+        heldUntil,
+      },
+    });
 
-    res.json({ heldCount: result.modifiedCount, heldUntil });
+    res.json({ heldCount: result.count, heldUntil });
   } catch (err) {
     next(err);
   }
@@ -319,14 +329,19 @@ router.post('/:id/track', async (req, res, next) => {
       res.status(400).json({ error: 'Invalid tracking stage' });
       return;
     }
-    const event = await EventModel.findById(id).select('city category organizerPgId').lean();
-    await AnalyticsEventModel.create({
-      stage: String(stage),
-      eventId: id,
-      organizerPgId: event?.organizerPgId,
-      city: event?.city,
-      category: event?.category,
-      sessionId: sessionId ? String(sessionId) : undefined,
+    const event = await prisma.event.findUnique({
+      where: { id },
+      select: { city: true, category: true, organizerPgId: true },
+    });
+    await prisma.analyticsEvent.create({
+      data: {
+        stage: String(stage),
+        eventId: id,
+        organizerPgId: event?.organizerPgId ?? null,
+        city: event?.city ?? null,
+        category: event?.category ?? null,
+        sessionId: sessionId ? String(sessionId) : null,
+      },
     });
     res.status(201).json({ tracked: true });
   } catch (err) {

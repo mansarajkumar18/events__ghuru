@@ -1,8 +1,4 @@
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { AnalyticsEventModel } from '../models/mongo/AnalyticsEvent.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
-import { ReviewModel } from '../models/mongo/Review.js';
 import {
   calcPctDelta,
   getAdminDashboardKpis,
@@ -11,6 +7,7 @@ import {
   toIstDateKey,
   type DashboardQueryFilters,
 } from './metricsService.js';
+import { asJsonArray } from '../utils/prismaCompat.js';
 
 export function classifyPriceBand(priceInr: number): string {
   if (priceInr <= 0) return 'Free (₹0)';
@@ -163,7 +160,7 @@ export async function getComprehensiveAnalytics(
   const [kpiSummary, perfSummary, config] = await Promise.all([
     getAdminDashboardKpis(filters),
     getDashboardPerformance(filters),
-    PlatformConfigModel.findOne({ key: 'default' }).lean(),
+    prisma.platformConfig.findUnique({ where: { key: 'default' } }),
   ]);
 
   const defaultCommRate = config?.commissionPercent ?? 8.0;
@@ -180,9 +177,23 @@ export async function getComprehensiveAnalytics(
     promoCodes,
     reviewsInRange,
   ] = await Promise.all([
-    EventModel.find({})
-      .select('_id title category city neighborhood organizerPgId organizerName minPriceInr startAt ticketTiers ratingAvg ratingCount status')
-      .lean(),
+    prisma.event.findMany({
+      select: {
+        id: true,
+        title: true,
+        category: true,
+        city: true,
+        neighborhood: true,
+        organizerPgId: true,
+        organizerName: true,
+        minPriceInr: true,
+        startAt: true,
+        ticketTiers: true,
+        ratingAvg: true,
+        ratingCount: true,
+        status: true,
+      },
+    }),
     prisma.organizerProfile.findMany({ select: { id: true, userId: true, brandName: true } }),
     prisma.booking.findMany({
       where: {
@@ -207,21 +218,24 @@ export async function getComprehensiveAnalytics(
     prisma.booking.findMany({
       select: { userId: true, totalInr: true, status: true, createdAt: true, city: true },
     }),
-    AnalyticsEventModel.find({
-      createdAt: { gte: window.start, lte: window.end },
-      ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
-      ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
-    }).lean(),
+    prisma.analyticsEvent.findMany({
+      where: {
+        createdAt: { gte: window.start, lte: window.end },
+        ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
+        ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
+      },
+    }),
     prisma.promoCode.findMany({ orderBy: { usedCount: 'desc' } }),
-    ReviewModel.find({
-      createdAt: { gte: window.start, lte: window.end },
-      moderationStatus: 'PUBLISHED',
-    })
-      .select('rating createdAt eventId')
-      .lean(),
+    prisma.review.findMany({
+      where: {
+        createdAt: { gte: window.start, lte: window.end },
+        moderationStatus: 'PUBLISHED',
+      },
+      select: { rating: true, createdAt: true, eventId: true },
+    }),
   ]);
 
-  const eventMap = new Map(allEvents.map((e) => [String(e._id), e]));
+  const eventMap = new Map(allEvents.map((e) => [e.id, e]));
   const orgMap = new Map(organizers.map((o) => [o.userId, o.brandName]));
 
   // Scope bookings by category if category filter is set (keeps exact parity with metricsService)
@@ -426,10 +440,11 @@ export async function getComprehensiveAnalytics(
   const capacityUtilisation = allEvents
     .filter((e) => e.status === 'LIVE' || e.status === 'SCHEDULED')
     .map((e) => {
-      const capacity = e.ticketTiers.reduce((s, t) => s + (t.capacity || 0), 0);
-      const sold = e.ticketTiers.reduce((s, t) => s + (t.sold || 0), 0);
+      const tiers = asJsonArray<{ capacity?: number; sold?: number }>(e.ticketTiers);
+      const capacity = tiers.reduce((s, t) => s + (t.capacity || 0), 0);
+      const sold = tiers.reduce((s, t) => s + (t.sold || 0), 0);
       return {
-        eventId: String(e._id),
+        eventId: e.id,
         title: e.title,
         city: e.city,
         category: e.category,
@@ -499,7 +514,9 @@ export async function getComprehensiveAnalytics(
     new Set([
       ...bannerClicks.keys(),
       ...bannerOrderMap.keys(),
-      ...((config?.featuredBannerSlots || []).map((b) => String(b.slot || '')).filter(Boolean)),
+      ...asJsonArray<{ slot?: string }>(config?.featuredBannerSlots)
+        .map((b) => String(b.slot || ''))
+        .filter(Boolean),
     ])
   ).map((slot) => {
     const clicks = bannerClicks.get(slot) || 0;

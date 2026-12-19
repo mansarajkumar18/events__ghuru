@@ -1,10 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
-import mongoose from 'mongoose';
-import { getLastMongoError } from '../config/mongo.js';
-import { prisma } from '../config/postgres.js';
-import { HealthSnapshotModel } from '../models/mongo/HealthSnapshot.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
+import { prisma, sanitizePgError, setLastPgError } from '../config/postgres.js';
+import { withMongoIds } from '../utils/prismaCompat.js';
 
 export type HealthCheckStatus = 'CONNECTED' | 'DISCONNECTED' | 'CONFIGURED' | 'NOT_CONFIGURED';
 
@@ -117,47 +114,40 @@ export function evaluateAnomalies(params: {
 export async function checkSystemHealth(): Promise<SystemHealthReport> {
   const checkedAt = new Date().toISOString();
 
-  // 1. PostgreSQL check
+  // 1. Neon PostgreSQL (Prisma) check
   let pgStatus: HealthCheckStatus = 'DISCONNECTED';
   let pgLatency: number | null = null;
   let pgDetail = 'Connection failed';
   const pgStart = Date.now();
   try {
-    await Promise.race([
-      prisma.$queryRaw`SELECT 1`,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('PostgreSQL connection probe timed out (3500ms)')), 3500)
-      ),
-    ]);
+    if (process.env.VERCEL === '1' && !process.env.DATABASE_URL) {
+      throw new Error('DATABASE_URL environment variable is missing in Vercel Project Settings.');
+    }
+    const probeTimeoutMs = process.env.NODE_ENV === 'test' ? 3500 : 8000;
+    let probeTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        prisma.$queryRaw`SELECT 1`,
+        new Promise((_, reject) => {
+          probeTimer = setTimeout(
+            () => reject(new Error(`PostgreSQL connection probe timed out (${probeTimeoutMs}ms)`)),
+            probeTimeoutMs
+          );
+        }),
+      ]);
+    } finally {
+      if (probeTimer) clearTimeout(probeTimer);
+    }
     pgLatency = Date.now() - pgStart;
     pgStatus = 'CONNECTED';
-    pgDetail = `Prisma query OK (${pgLatency} ms)`;
+    pgDetail = `Neon PostgreSQL query OK (${pgLatency} ms)`;
+    setLastPgError(null);
   } catch (err) {
-    pgDetail = err instanceof Error ? err.message.split('\n')[0] : 'Unreachable';
+    pgDetail = sanitizePgError(err).split('\n')[0];
+    setLastPgError(pgDetail);
   }
 
-  // 2. MongoDB check
-  let mongoStatus: HealthCheckStatus = 'DISCONNECTED';
-  let mongoLatency: number | null = null;
-  let mongoDetail = 'Not connected';
-  const mongoStart = Date.now();
-  try {
-    if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
-      await mongoose.connection.db.admin().ping();
-      mongoLatency = Date.now() - mongoStart;
-      mongoStatus = 'CONNECTED';
-      mongoDetail = `Mongoose ping OK (${mongoLatency} ms)`;
-    } else {
-      const lastErr = getLastMongoError();
-      mongoDetail = lastErr
-        ? `readyState=${mongoose.connection.readyState} (${lastErr})`
-        : `readyState=${mongoose.connection.readyState}`;
-    }
-  } catch (err) {
-    mongoDetail = err instanceof Error ? err.message : 'Ping failed';
-  }
-
-  // 3. Razorpay Gateway + Webhook check
+  // 2. Razorpay Gateway + Webhook check
   const hasRazorpay = Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
   let lastWebhookAt: string | null = null;
   let webhookFailures24h = 0;
@@ -180,12 +170,12 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
     ? `Credentials loaded • Last webhook: ${lastWebhookAt ?? 'None recorded'}`
     : 'Not configured (RAZORPAY_KEY_ID / SECRET missing)';
 
-  // 4. Background jobs check
+  // 3. Background jobs check
   const bgStatus: HealthCheckStatus = 'NOT_CONFIGURED';
   const bgDetail = 'Not configured (no dedicated worker queue)';
 
-  // 5. Email / SMS / WhatsApp providers check
-  const hasEmail = Boolean(process.env.SMTP_HOST || process.env.RESEND_API_KEY);
+  // 4. Email / SMS / WhatsApp providers check
+  const hasEmail = Boolean(process.env.SMTP_HOST || process.env.RESEND_API_KEY || process.env.EMAIL_WEBHOOK_URL);
   const hasSms = Boolean(process.env.TWILIO_ACCOUNT_SID || process.env.MSG91_AUTH_KEY);
   const hasWhatsapp = Boolean(process.env.WHATSAPP_API_TOKEN);
   const notifStatus: HealthCheckStatus =
@@ -197,7 +187,7 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
           .join(' + ') + ' configured'
       : 'In-app only (Email/SMS/WhatsApp keys not configured)';
 
-  // 5b. Storage check (S3 / local temp writable)
+  // 5. Storage check (S3 / local temp writable)
   const hasS3 = Boolean(process.env.AWS_S3_BUCKET || process.env.S3_BUCKET);
   let storageStatus: HealthCheckStatus = hasS3 ? 'CONFIGURED' : 'CONNECTED';
   let storageDetail = hasS3
@@ -221,18 +211,16 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
         webhookSilentHours?: number;
       }
     | undefined;
-  if (mongoStatus === 'CONNECTED') {
-    const cfg = await PlatformConfigModel.findOne({ key: 'default' })
-      .select('securityConfig.alertThresholds')
-      .lean()
+  let anomalies: AnomalyAlert[] = [];
+
+  if (pgStatus === 'CONNECTED') {
+    const cfg = await prisma.platformConfig
+      .findUnique({ where: { key: 'default' }, select: { securityConfig: true } })
       .catch(() => null);
     configuredThresholds = (
-      cfg as { securityConfig?: { alertThresholds?: typeof configuredThresholds } } | null
-    )?.securityConfig?.alertThresholds;
-  }
+      cfg?.securityConfig as { alertThresholds?: typeof configuredThresholds } | undefined
+    )?.alertThresholds;
 
-  let anomalies: AnomalyAlert[] = [];
-  if (pgStatus === 'CONNECTED') {
     const now = new Date();
     const since24h = new Date(now.getTime() - 86400000);
     const since7d = new Date(now.getTime() - 7 * 86400000);
@@ -272,12 +260,17 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
     });
   }
 
-  const overall =
-    pgStatus === 'CONNECTED' && mongoStatus === 'CONNECTED' ? 'HEALTHY' : 'DEGRADED';
+  const overall = pgStatus === 'CONNECTED' ? 'HEALTHY' : 'DEGRADED';
 
   const services: ServiceHealthItem[] = [
-    { key: 'postgres', label: 'PostgreSQL (Prisma)', status: pgStatus, latencyMs: pgLatency, detail: pgDetail, lastCheckedAt: checkedAt },
-    { key: 'mongodb', label: 'MongoDB (Mongoose)', status: mongoStatus, latencyMs: mongoLatency, detail: mongoDetail, lastCheckedAt: checkedAt },
+    {
+      key: 'postgres',
+      label: 'Neon PostgreSQL (Prisma)',
+      status: pgStatus,
+      latencyMs: pgLatency,
+      detail: pgDetail,
+      lastCheckedAt: checkedAt,
+    },
     { key: 'api', label: 'Express API', status: 'CONNECTED', latencyMs: 0, detail: `Uptime ${Math.round(process.uptime())}s`, lastCheckedAt: checkedAt },
     { key: 'storage', label: 'Object / File Storage', status: storageStatus, latencyMs: null, detail: storageDetail, lastCheckedAt: checkedAt },
     { key: 'jobs', label: 'Background Jobs', status: bgStatus, latencyMs: null, detail: bgDetail, lastCheckedAt: checkedAt },
@@ -285,12 +278,16 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
     { key: 'notifications', label: 'Email / SMS / WhatsApp', status: notifStatus, latencyMs: null, detail: notifDetail, lastCheckedAt: checkedAt },
   ];
 
-  if (mongoStatus === 'CONNECTED') {
-    HealthSnapshotModel.create({
-      overall,
-      services,
-      anomaliesCount: anomalies.length,
-    }).catch(() => {});
+  if (pgStatus === 'CONNECTED') {
+    prisma.healthSnapshot
+      .create({
+        data: {
+          overall,
+          services: services as unknown as object,
+          anomaliesCount: anomalies.length,
+        },
+      })
+      .catch(() => {});
   }
 
   return {
@@ -309,7 +306,10 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
 
 export async function getHealthHistoryAndIncidents() {
   const [snapshots, incidents] = await Promise.all([
-    HealthSnapshotModel.find({}).sort({ createdAt: -1 }).limit(24).lean().catch(() => []),
+    prisma.healthSnapshot
+      .findMany({ orderBy: { createdAt: 'desc' }, take: 24 })
+      .then(withMongoIds)
+      .catch(() => []),
     prisma.systemIncident.findMany({ orderBy: { startedAt: 'desc' }, take: 30 }).catch(() => []),
   ]);
   return { snapshots, incidents };

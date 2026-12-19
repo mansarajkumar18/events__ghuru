@@ -12,7 +12,6 @@ export const env = {
   clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   jwtSecret: process.env.JWT_SECRET || 'event_ghuru_super_secret_change_in_prod',
   databaseUrl:
-    process.env.DATABASE_URL ||
+    (process.env.DATABASE_URL || '').trim().replace(/^['"]|['"]$/g, '') ||
     'postgresql://eventghuru:eventghuru_dev@localhost:5432/event_ghuru?schema=public',
-  mongoUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/event_ghuru',
 };

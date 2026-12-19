@@ -1,15 +1,10 @@
 import type { Request } from 'express';
-import mongoose from 'mongoose';
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
-import { ModerationStrikeModel } from '../models/mongo/ModerationStrike.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { ReviewModel } from '../models/mongo/Review.js';
 import { ADMIN_PERMISSIONS } from '../constants/permissions.js';
 import { hasAdminPermission, type AuthUser } from '../middleware/auth.js';
 import { maskEmail, maskName } from '../utils/privacy.js';
 import { writeAuditLog } from './auditLogService.js';
+import { withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 export const STRIKE_POLICY = [
   { level: 'WARNING', label: 'Formal Warning', rule: '0 prior strikes — written notice & content correction required.' },
@@ -51,13 +46,11 @@ export function scanReviewTextForFlags(text: string): { flagged: boolean; reason
   return { flagged: reasons.length > 0, reasons };
 }
 
-export async function recalculateEventRating(eventId: string | mongoose.Types.ObjectId) {
-  const published = await ReviewModel.find({
-    eventId,
-    moderationStatus: 'PUBLISHED',
-  })
-    .select('rating')
-    .lean();
+export async function recalculateEventRating(eventId: string) {
+  const published = await prisma.review.findMany({
+    where: { eventId, moderationStatus: 'PUBLISHED' },
+    select: { rating: true },
+  });
 
   const count = published.length;
   const avg =
@@ -65,10 +58,12 @@ export async function recalculateEventRating(eventId: string | mongoose.Types.Ob
       ? Number((published.reduce((s, r) => s + Number(r.rating || 0), 0) / count).toFixed(1))
       : 0;
 
-  await EventModel.updateOne(
-    { _id: eventId },
-    { $set: { ratingCount: count, ratingAvg: avg } }
-  );
+  await prisma.event
+    .update({
+      where: { id: eventId },
+      data: { ratingCount: count, ratingAvg: avg },
+    })
+    .catch(() => {});
   return { ratingCount: count, ratingAvg: avg };
 }
 
@@ -140,19 +135,20 @@ export async function queryModerationQueue(filters: ModerationQueueFilters) {
 
   const [allReportsForStats, matchedReports, reviews, openCount, escalatedCount, appealedCount] =
     await Promise.all([
-      ModerationReportModel.find({})
-        .select('targetType targetId status reporterPgId reporterName')
-        .lean(),
-      ModerationReportModel.find(query).lean(),
-      ReviewModel.find({
-        moderationStatus: { $in: ['FLAGGED', 'PUBLISHED', 'REMOVED'] },
-      })
-        .sort({ createdAt: -1 })
-        .limit(40)
-        .lean(),
-      ModerationReportModel.countDocuments({ status: 'OPEN' }),
-      ModerationReportModel.countDocuments({ status: 'ESCALATED' }),
-      ModerationReportModel.countDocuments({ status: 'APPEALED' }),
+      prisma.moderationReport.findMany({
+        select: { targetType: true, targetId: true, status: true, reporterPgId: true, reporterName: true },
+      }),
+      prisma.moderationReport.findMany({ where: query }).then(withMongoIds),
+      prisma.review
+        .findMany({
+          where: { moderationStatus: { in: ['FLAGGED', 'PUBLISHED', 'REMOVED'] } },
+          orderBy: { createdAt: 'desc' },
+          take: 40,
+        })
+        .then(withMongoIds),
+      prisma.moderationReport.count({ where: { status: 'OPEN' } }),
+      prisma.moderationReport.count({ where: { status: 'ESCALATED' } }),
+      prisma.moderationReport.count({ where: { status: 'APPEALED' } }),
     ]);
 
   const reporterStats = computeReporterStats(allReportsForStats);
@@ -235,24 +231,26 @@ export async function queryModerationQueue(filters: ModerationQueueFilters) {
 }
 
 export async function getModerationCaseDetail(reportId: string) {
-  const report = await ModerationReportModel.findById(reportId).lean();
-  if (!report) return null;
+  const rawReport = await prisma.moderationReport.findUnique({ where: { id: reportId } });
+  if (!rawReport) return null;
+  const report = withMongoId(rawReport);
 
   const [groupedReports, allReporterReports] = await Promise.all([
-    ModerationReportModel.find({
-      targetType: report.targetType,
-      targetId: report.targetId,
-    })
-      .sort({ createdAt: -1 })
-      .lean(),
-    ModerationReportModel.find({
-      $or: [
-        ...(report.reporterPgId ? [{ reporterPgId: report.reporterPgId }] : []),
-        { reporterName: report.reporterName },
-      ],
-    })
-      .select('reporterPgId reporterName status')
-      .lean(),
+    prisma.moderationReport
+      .findMany({
+        where: { targetType: report.targetType, targetId: report.targetId },
+        orderBy: { createdAt: 'desc' },
+      })
+      .then(withMongoIds),
+    prisma.moderationReport.findMany({
+      where: {
+        OR: [
+          ...(report.reporterPgId ? [{ reporterPgId: report.reporterPgId }] : []),
+          { reporterName: report.reporterName },
+        ],
+      },
+      select: { reporterPgId: true, reporterName: true, status: true },
+    }),
   ]);
 
   const reporterStats = computeReporterStats(allReporterReports);
@@ -269,12 +267,11 @@ export async function getModerationCaseDetail(reportId: string) {
   let priorStrikes: Array<Record<string, unknown>> = [];
 
   if (report.targetType === 'EVENT' || report.targetType === 'IMAGE') {
-    const isObj = /^[0-9a-fA-F]{24}$/.test(report.targetId);
-    const ev = isObj ? await EventModel.findById(report.targetId).lean() : null;
+    const ev = await prisma.event.findUnique({ where: { id: report.targetId } });
     if (ev) {
       targetContent = {
         kind: report.targetType,
-        id: String(ev._id),
+        id: ev.id,
         title: ev.title,
         description: ev.description,
         coverImage: ev.coverImage,
@@ -290,19 +287,22 @@ export async function getModerationCaseDetail(reportId: string) {
         ratingCount: ev.ratingCount,
       };
       const [bookingsCount, orgProfile, orgStrikes] = await Promise.all([
-        prisma.booking.count({ where: { eventMongoId: String(ev._id), status: 'CONFIRMED' } }),
+        prisma.booking.count({ where: { eventMongoId: ev.id, status: 'CONFIRMED' } }),
         ev.organizerPgId
           ? prisma.organizerProfile.findUnique({
               where: { userId: ev.organizerPgId },
               select: { id: true, brandName: true, kycStatus: true, status: true },
             })
           : Promise.resolve(null),
-        ModerationStrikeModel.find({
-          subjectType: 'ORGANIZER',
-          subjectId: ev.organizerPgId || report.organizerName,
-        })
-          .sort({ createdAt: -1 })
-          .lean(),
+        prisma.moderationStrike
+          .findMany({
+            where: {
+              subjectType: 'ORGANIZER',
+              subjectId: ev.organizerPgId || report.organizerName,
+            },
+            orderBy: { createdAt: 'desc' },
+          })
+          .then(withMongoIds),
       ]);
       priorStrikes = orgStrikes;
       context = {
@@ -311,13 +311,12 @@ export async function getModerationCaseDetail(reportId: string) {
       };
     }
   } else if (report.targetType === 'REVIEW') {
-    const isObj = /^[0-9a-fA-F]{24}$/.test(report.targetId);
-    const rev = isObj ? await ReviewModel.findById(report.targetId).lean() : null;
+    const rev = await prisma.review.findUnique({ where: { id: report.targetId } });
     if (rev) {
       targetContent = {
         kind: 'REVIEW',
-        id: String(rev._id),
-        eventId: String(rev.eventId),
+        id: rev.id,
+        eventId: rev.eventId,
         eventTitle: rev.eventTitle,
         userName: rev.userName,
         userPgId: rev.userPgId,
@@ -330,12 +329,12 @@ export async function getModerationCaseDetail(reportId: string) {
         autoFlagReasons: rev.autoFlagReasons,
         verifiedBookingId: rev.verifiedBookingId,
       };
-      priorStrikes = await ModerationStrikeModel.find({
-        subjectType: 'USER',
-        subjectId: rev.userPgId,
-      })
-        .sort({ createdAt: -1 })
-        .lean();
+      priorStrikes = withMongoIds(
+        await prisma.moderationStrike.findMany({
+          where: { subjectType: 'USER', subjectId: rev.userPgId },
+          orderBy: { createdAt: 'desc' },
+        })
+      );
     }
   } else if (report.targetType === 'ORGANIZER') {
     const org = await prisma.organizerProfile.findFirst({
@@ -354,12 +353,12 @@ export async function getModerationCaseDetail(reportId: string) {
         status: org.status,
         ownerEmail: maskEmail(org.user.email),
       };
-      priorStrikes = await ModerationStrikeModel.find({
-        subjectType: 'ORGANIZER',
-        subjectId: org.userId,
-      })
-        .sort({ createdAt: -1 })
-        .lean();
+      priorStrikes = withMongoIds(
+        await prisma.moderationStrike.findMany({
+          where: { subjectType: 'ORGANIZER', subjectId: org.userId },
+          orderBy: { createdAt: 'desc' },
+        })
+      );
     }
   } else if (report.targetType === 'USER') {
     const u = await prisma.user.findUnique({
@@ -375,12 +374,12 @@ export async function getModerationCaseDetail(reportId: string) {
         city: u.city,
         status: u.status,
       };
-      priorStrikes = await ModerationStrikeModel.find({
-        subjectType: 'USER',
-        subjectId: u.id,
-      })
-        .sort({ createdAt: -1 })
-        .lean();
+      priorStrikes = withMongoIds(
+        await prisma.moderationStrike.findMany({
+          where: { subjectType: 'USER', subjectId: u.id },
+          orderBy: { createdAt: 'desc' },
+        })
+      );
     }
   }
 
@@ -421,7 +420,7 @@ export async function executeModerationAction(params: {
     return { status: 400, error: 'A moderation reason is required for audit & notification.' };
   }
 
-  const report = await ModerationReportModel.findById(reportId);
+  const report = await prisma.moderationReport.findUnique({ where: { id: reportId } });
   if (!report) {
     return { status: 404, error: 'Moderation report not found' };
   }
@@ -432,29 +431,29 @@ export async function executeModerationAction(params: {
   let confirmedHoldersNotified = 0;
 
   if (action === 'HIDE_REVIEW' || action === 'RESTORE_REVIEW') {
-    const rev = /^[0-9a-fA-F]{24}$/.test(report.targetId)
-      ? await ReviewModel.findById(report.targetId)
-      : null;
+    const rev = await prisma.review.findUnique({ where: { id: report.targetId } });
     if (!rev) return { status: 404, error: 'Target review not found' };
 
     subjectType = 'USER';
     subjectId = rev.userPgId;
     subjectName = rev.userName;
-    rev.moderationStatus = action === 'HIDE_REVIEW' ? 'REMOVED' : 'PUBLISHED';
-    if (typeof params.hideOrganizerReply === 'boolean') {
-      rev.organizerReplyHidden = params.hideOrganizerReply;
-    } else if (action === 'RESTORE_REVIEW') {
-      rev.organizerReplyHidden = false;
-    }
-    rev.moderatedBy = actor.name;
-    rev.moderatedAt = new Date();
-    rev.moderationNote = cleanReason;
-    await rev.save();
+    await prisma.review.update({
+      where: { id: rev.id },
+      data: {
+        moderationStatus: action === 'HIDE_REVIEW' ? 'REMOVED' : 'PUBLISHED',
+        ...(typeof params.hideOrganizerReply === 'boolean'
+          ? { organizerReplyHidden: params.hideOrganizerReply }
+          : action === 'RESTORE_REVIEW'
+            ? { organizerReplyHidden: false }
+            : {}),
+        moderatedBy: actor.name,
+        moderatedAt: new Date(),
+        moderationNote: cleanReason,
+      },
+    });
     await recalculateEventRating(rev.eventId);
   } else if (action === 'UNPUBLISH_EVENT' || action === 'RESTORE_EVENT') {
-    const ev = /^[0-9a-fA-F]{24}$/.test(report.targetId)
-      ? await EventModel.findById(report.targetId)
-      : null;
+    const ev = await prisma.event.findUnique({ where: { id: report.targetId } });
     if (!ev) return { status: 404, error: 'Target event not found' };
 
     subjectType = 'ORGANIZER';
@@ -462,53 +461,56 @@ export async function executeModerationAction(params: {
     subjectName = ev.organizerName;
 
     if (action === 'UNPUBLISH_EVENT') {
-      ev.status = 'FLAGGED';
-      ev.approvalNotes = `Hidden by Trust & Safety: ${cleanReason}`;
-      await ev.save();
+      await prisma.event.update({
+        where: { id: ev.id },
+        data: { status: 'FLAGGED', approvalNotes: `Hidden by Trust & Safety: ${cleanReason}` },
+      });
 
-      // Paid customer safety: NEVER silently cancel valid paid tickets; notify all confirmed holders with refund/support path
       const confirmedBookings = await prisma.booking.findMany({
-        where: { eventMongoId: String(ev._id), status: 'CONFIRMED', userId: { not: null } },
+        where: { eventMongoId: ev.id, status: 'CONFIRMED', userId: { not: null } },
         select: { userId: true, bookingCode: true },
       });
       const notifiedUsers = new Set<string>();
       for (const b of confirmedBookings) {
         if (b.userId && !notifiedUsers.has(b.userId)) {
           notifiedUsers.add(b.userId);
-          await NotificationModel.create({
-            userPgId: b.userId,
-            roleScope: 'USER',
-            type: 'SYSTEM',
-            title: `Important Update on ${ev.title}`,
-            message: `Ticket sales for ${ev.title} are paused under review (${cleanReason}). Your existing paid booking (${b.bookingCode}) remains valid, or you may request a full policy refund in My Bookings.`,
-            actionLabel: 'My Bookings',
-            link: '/my-bookings',
+          await prisma.notification.create({
+            data: {
+              userPgId: b.userId,
+              roleScope: 'USER',
+              type: 'SYSTEM',
+              title: `Important Update on ${ev.title}`,
+              message: `Ticket sales for ${ev.title} are paused under review (${cleanReason}). Your existing paid booking (${b.bookingCode}) remains valid, or you may request a full policy refund in My Bookings.`,
+              actionLabel: 'My Bookings',
+              link: '/my-bookings',
+            },
           });
         }
       }
       confirmedHoldersNotified = notifiedUsers.size;
     } else {
-      ev.status = 'LIVE';
-      await ev.save();
+      await prisma.event.update({ where: { id: ev.id }, data: { status: 'LIVE' } });
     }
   } else if (action === 'REMOVE_IMAGE') {
-    const ev = /^[0-9a-fA-F]{24}$/.test(report.targetId)
-      ? await EventModel.findById(report.targetId)
-      : null;
+    const ev = await prisma.event.findUnique({ where: { id: report.targetId } });
     if (!ev) return { status: 404, error: 'Target event for image moderation not found' };
     subjectType = 'ORGANIZER';
     subjectId = ev.organizerPgId;
     subjectName = ev.organizerName;
-    ev.imageModerationStatus = 'FLAGGED';
-    ev.galleryImages = [];
-    await ev.save();
+    await prisma.event.update({
+      where: { id: ev.id },
+      data: { imageModerationStatus: 'FLAGGED', galleryImages: [] },
+    });
   } else if (action === 'WARN' || action === 'ISSUE_STRIKE' || action === 'SUSPEND') {
     if (report.targetType === 'REVIEW' || report.targetType === 'USER') {
       subjectType = 'USER';
       if (!subjectId) {
         if (report.targetType === 'USER') subjectId = report.targetId;
-        else if (/^[0-9a-fA-F]{24}$/.test(report.targetId)) {
-          const rev = await ReviewModel.findById(report.targetId).select('userPgId userName').lean();
+        else {
+          const rev = await prisma.review.findUnique({
+            where: { id: report.targetId },
+            select: { userPgId: true, userName: true },
+          });
           if (rev) {
             subjectId = rev.userPgId;
             subjectName = rev.userName;
@@ -517,8 +519,11 @@ export async function executeModerationAction(params: {
       }
     } else {
       subjectType = 'ORGANIZER';
-      if (!subjectId && /^[0-9a-fA-F]{24}$/.test(report.targetId)) {
-        const ev = await EventModel.findById(report.targetId).select('organizerPgId organizerName').lean();
+      if (!subjectId) {
+        const ev = await prisma.event.findUnique({
+          where: { id: report.targetId },
+          select: { organizerPgId: true, organizerName: true },
+        });
         if (ev) {
           subjectId = ev.organizerPgId;
           subjectName = ev.organizerName;
@@ -540,10 +545,12 @@ export async function executeModerationAction(params: {
       return { status: 400, error: 'Could not determine affected organizer/user account ID for strike/suspension.' };
     }
 
-    const existingStrikesCount = await ModerationStrikeModel.countDocuments({
-      subjectType,
-      subjectId,
-      appealStatus: { $ne: 'APPROVED_RESTORED' },
+    const existingStrikesCount = await prisma.moderationStrike.count({
+      where: {
+        subjectType,
+        subjectId,
+        appealStatus: { not: 'APPROVED_RESTORED' },
+      },
     });
 
     const strikeLevel =
@@ -575,15 +582,17 @@ export async function executeModerationAction(params: {
       }
     }
 
-    await ModerationStrikeModel.create({
-      subjectType,
-      subjectId,
-      subjectName,
-      reportId: String(report._id),
-      severity: strikeLevel,
-      reason: cleanReason,
-      issuedByAdminId: actor.id,
-      issuedByName: actor.name,
+    await prisma.moderationStrike.create({
+      data: {
+        subjectType,
+        subjectId,
+        subjectName,
+        reportId: report.id,
+        severity: strikeLevel,
+        reason: cleanReason,
+        issuedByAdminId: actor.id,
+        issuedByName: actor.name,
+      },
     });
   }
 
@@ -594,25 +603,22 @@ export async function executeModerationAction(params: {
         ? 'ESCALATED'
         : 'RESOLVED';
 
-  // Resolve grouped duplicate open reports on same target cleanly
-  await ModerationReportModel.updateMany(
-    {
-      $or: [
-        { _id: report._id },
+  await prisma.moderationReport.updateMany({
+    where: {
+      OR: [
+        { id: report.id },
         { targetType: report.targetType, targetId: report.targetId, status: 'OPEN' },
       ],
     },
-    {
-      $set: {
-        status: nextReportStatus,
-        ...(action === 'ESCALATE' ? { severity: 'HIGH' } : {}),
-        actionTaken: action,
-        resolutionNote: cleanReason,
-        resolvedByName: actor.name,
-        resolvedAt: new Date(),
-      },
-    }
-  );
+    data: {
+      status: nextReportStatus,
+      ...(action === 'ESCALATE' ? { severity: 'HIGH' } : {}),
+      actionTaken: action,
+      resolutionNote: cleanReason,
+      resolvedByName: actor.name,
+      resolvedAt: new Date(),
+    },
+  });
 
   await writeAuditLog({
     req,
@@ -630,19 +636,21 @@ export async function executeModerationAction(params: {
   });
 
   if (subjectId && action !== 'DISMISS' && action !== 'APPROVE_CONTENT' && action !== 'ESCALATE') {
-    await NotificationModel.create({
-      userPgId: subjectId,
-      roleScope: subjectType,
-      type: 'SYSTEM',
-      title: `Moderation Notice: ${action.replace(/_/g, ' ')}`,
-      message: `Action applied on "${report.targetTitle}": ${cleanReason}. You may submit an appeal if you believe this was in error.`,
-      actionLabel: subjectType === 'ORGANIZER' ? 'View Studio' : 'My Profile',
-      link: subjectType === 'ORGANIZER' ? '/organizer/dashboard' : '/profile',
+    await prisma.notification.create({
+      data: {
+        userPgId: subjectId,
+        roleScope: subjectType,
+        type: 'SYSTEM',
+        title: `Moderation Notice: ${action.replace(/_/g, ' ')}`,
+        message: `Action applied on "${report.targetTitle}": ${cleanReason}. You may submit an appeal if you believe this was in error.`,
+        actionLabel: subjectType === 'ORGANIZER' ? 'View Studio' : 'My Profile',
+        link: subjectType === 'ORGANIZER' ? '/organizer/dashboard' : '/profile',
+      },
     });
   }
 
-  const updated = await ModerationReportModel.findById(reportId).lean();
-  return { status: 200, report: updated, confirmedHoldersNotified };
+  const updated = await prisma.moderationReport.findUnique({ where: { id: reportId } });
+  return { status: 200, report: updated ? withMongoId(updated) : null, confirmedHoldersNotified };
 }
 
 export async function decideModerationAppeal(params: {
@@ -658,67 +666,74 @@ export async function decideModerationAppeal(params: {
     return { status: 400, error: 'A review reason is required when deciding an appeal.' };
   }
 
-  const report = await ModerationReportModel.findById(reportId);
+  const report = await prisma.moderationReport.findUnique({ where: { id: reportId } });
   if (!report) return { status: 404, error: 'Report not found' };
 
+  let nextAppealStatus: string;
+  let nextStatus: string;
+
   if (decision === 'APPROVE_RESTORE') {
-    if (report.targetType === 'REVIEW' && /^[0-9a-fA-F]{24}$/.test(report.targetId)) {
-      await ReviewModel.updateOne(
-        { _id: report.targetId },
-        {
-          $set: {
+    if (report.targetType === 'REVIEW') {
+      await prisma.review
+        .update({
+          where: { id: report.targetId },
+          data: {
             moderationStatus: 'PUBLISHED',
             organizerReplyHidden: false,
             moderatedBy: actor.name,
             moderatedAt: new Date(),
             moderationNote: `Appeal approved: ${cleanReason}`,
           },
-        }
-      );
-      const rev = await ReviewModel.findById(report.targetId).select('eventId').lean();
+        })
+        .catch(() => {});
+      const rev = await prisma.review.findUnique({
+        where: { id: report.targetId },
+        select: { eventId: true },
+      });
       if (rev) await recalculateEventRating(rev.eventId);
-    } else if (
-      (report.targetType === 'EVENT' || report.targetType === 'IMAGE') &&
-      /^[0-9a-fA-F]{24}$/.test(report.targetId)
-    ) {
-      await EventModel.updateOne(
-        { _id: report.targetId },
-        { $set: { status: 'LIVE', imageModerationStatus: 'APPROVED' } }
-      );
+    } else if (report.targetType === 'EVENT' || report.targetType === 'IMAGE') {
+      await prisma.event
+        .update({
+          where: { id: report.targetId },
+          data: { status: 'LIVE', imageModerationStatus: 'APPROVED' },
+        })
+        .catch(() => {});
     }
 
-    await ModerationStrikeModel.updateMany(
-      { reportId: String(report._id) },
-      {
-        $set: {
-          appealStatus: 'APPROVED_RESTORED',
-          appealReviewedBy: actor.name,
-          appealReviewedAt: new Date(),
-          appealDecisionNote: cleanReason,
-        },
-      }
-    );
+    await prisma.moderationStrike.updateMany({
+      where: { reportId: report.id },
+      data: {
+        appealStatus: 'APPROVED_RESTORED',
+        appealReviewedBy: actor.name,
+        appealReviewedAt: new Date(),
+        appealDecisionNote: cleanReason,
+      },
+    });
 
-    report.appealStatus = 'APPROVED';
-    report.status = 'DISMISSED';
+    nextAppealStatus = 'APPROVED';
+    nextStatus = 'DISMISSED';
   } else {
-    await ModerationStrikeModel.updateMany(
-      { reportId: String(report._id) },
-      {
-        $set: {
-          appealStatus: 'REJECTED',
-          appealReviewedBy: actor.name,
-          appealReviewedAt: new Date(),
-          appealDecisionNote: cleanReason,
-        },
-      }
-    );
-    report.appealStatus = 'REJECTED';
-    report.status = 'RESOLVED';
+    await prisma.moderationStrike.updateMany({
+      where: { reportId: report.id },
+      data: {
+        appealStatus: 'REJECTED',
+        appealReviewedBy: actor.name,
+        appealReviewedAt: new Date(),
+        appealDecisionNote: cleanReason,
+      },
+    });
+    nextAppealStatus = 'REJECTED';
+    nextStatus = 'RESOLVED';
   }
 
-  report.appealResolutionNote = cleanReason;
-  await report.save();
+  const savedReport = await prisma.moderationReport.update({
+    where: { id: report.id },
+    data: {
+      appealStatus: nextAppealStatus,
+      status: nextStatus,
+      appealResolutionNote: cleanReason,
+    },
+  });
 
   await writeAuditLog({
     req,
@@ -726,24 +741,26 @@ export async function decideModerationAppeal(params: {
     action: `MODERATION_APPEAL_${decision}`,
     targetType: 'MODERATION_REPORT',
     targetId: reportId,
-    after: { appealStatus: report.appealStatus, status: report.status },
+    after: { appealStatus: savedReport.appealStatus, status: savedReport.status },
     reason: cleanReason,
   });
 
   if (report.targetOwnerId) {
-    await NotificationModel.create({
-      userPgId: report.targetOwnerId,
-      roleScope: report.targetType === 'USER' || report.targetType === 'REVIEW' ? 'USER' : 'ORGANIZER',
-      type: 'SYSTEM',
-      title:
-        decision === 'APPROVE_RESTORE'
-          ? `Appeal Approved & Content Restored`
-          : `Appeal Declined`,
-      message: `${report.targetTitle}: ${cleanReason}`,
-      actionLabel: 'View Details',
-      link: report.targetType === 'USER' || report.targetType === 'REVIEW' ? '/profile' : '/organizer/dashboard',
+    await prisma.notification.create({
+      data: {
+        userPgId: report.targetOwnerId,
+        roleScope: report.targetType === 'USER' || report.targetType === 'REVIEW' ? 'USER' : 'ORGANIZER',
+        type: 'SYSTEM',
+        title:
+          decision === 'APPROVE_RESTORE'
+            ? `Appeal Approved & Content Restored`
+            : `Appeal Declined`,
+        message: `${report.targetTitle}: ${cleanReason}`,
+        actionLabel: 'View Details',
+        link: report.targetType === 'USER' || report.targetType === 'REVIEW' ? '/profile' : '/organizer/dashboard',
+      },
     });
   }
 
-  return { status: 200, report };
+  return { status: 200, report: withMongoId(savedReport) };
 }

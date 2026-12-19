@@ -12,15 +12,5 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
 
-  mongodb:
-    image: mongo:7
-    container_name: event_ghuru_mongo
-    restart: unless-stopped
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongo_data:/data/db
-
 volumes:
   pg_data:
-  mongo_data:

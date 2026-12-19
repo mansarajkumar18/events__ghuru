@@ -7,16 +7,12 @@ import {
   optionalAuth,
   type AuthRequest,
 } from '../middleware/auth.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { SeatReservationModel } from '../models/mongo/SeatReservation.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
-import { AnalyticsEventModel } from '../models/mongo/AnalyticsEvent.js';
 import {
   computeOrderFeeSnapshot,
   resolveEffectiveCommissionRate,
   validatePromoEligibility,
 } from '../services/settingsService.js';
+import { asJsonArray, asJsonObject, withMongoId } from '../utils/prismaCompat.js';
 
 const router = Router();
 
@@ -38,7 +34,10 @@ router.post('/validate-promo', optionalAuth, async (req: AuthRequest, res, next)
     }
 
     const ev = eventId
-      ? await EventModel.findById(String(eventId)).select('category organizerPgId').lean()
+      ? await prisma.event.findUnique({
+          where: { id: String(eventId) },
+          select: { category: true, organizerPgId: true },
+        })
       : null;
     const userPastUsageCount = req.user?.id
       ? await prisma.booking.count({
@@ -118,7 +117,7 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
       return;
     }
 
-    const event = await EventModel.findById(eventMongoId);
+    const event = await prisma.event.findUnique({ where: { id: String(eventMongoId) } });
     if (!event) {
       res.status(404).json({ error: 'Event not found' });
       return;
@@ -179,12 +178,13 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
       0
     );
     const subtotalInr = ticketsSubtotal + addOnsSubtotal;
-    const platformCfg = await PlatformConfigModel.findOne({ key: 'default' }).lean();
-    if (platformCfg?.maintenanceMode?.enabled && req.user?.role !== 'ADMIN') {
+    const platformCfg = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
+    const maint = asJsonObject<{ enabled?: boolean; message?: string }>(platformCfg?.maintenanceMode);
+    if (maint?.enabled && req.user?.role !== 'ADMIN') {
       res.status(503).json({
         maintenance: true,
         error:
-          platformCfg.maintenanceMode.message ||
+          maint.message ||
           'Event Ghuru checkout is temporarily paused for maintenance.',
       });
       return;
@@ -196,7 +196,9 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
     });
     const effectiveComm = resolveEffectiveCommissionRate({
       globalPercent: platformCfg?.commissionPercent ?? 8.0,
-      categoryCommissions: platformCfg?.categoryCommissions,
+      categoryCommissions: asJsonArray<{ category?: string; commissionPercent?: number }>(
+        platformCfg?.categoryCommissions
+      ),
       category: event.category,
       organizerRate: orgProfile?.commissionRate,
       customOrganizerOverride: orgProfile?.customCommissionOverride,
@@ -231,7 +233,7 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
         const promoCheck = validatePromoEligibility({
           promo,
           subtotalInr,
-          eventId: String(event._id),
+          eventId: event.id,
           category: event.category,
           organizerPgId: event.organizerPgId,
           userPastUsageCount: userUsed,
@@ -255,145 +257,156 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
     const attendeeList: Array<{ name?: string }> = Array.isArray(attendees) ? attendees : [];
 
     // Atomic PostgreSQL transaction: Booking + Tickets + Payment + Promo usage
-    const createdBooking = await prisma.$transaction(async (tx) => {
-      const booking = await tx.booking.create({
-        data: {
-          bookingCode,
-          userId: req.user?.id ?? null,
-          eventMongoId: String(event._id),
-          organizerPgId: event.organizerPgId,
-          eventTitle: event.title,
-          city: event.city,
-          venueName: event.venueName,
-          sessionLabel: sessionLabel || event.sessions[0]?.label || 'Main Session',
-          sessionDate: sessionDate || event.dateDisplay,
-          status: 'CONFIRMED',
-          subtotalInr,
-          convenienceFeeInr,
-          gstInr,
-          discountInr,
-          totalInr,
-          commissionRateApplied,
-          commissionInr,
-          promoCode: appliedPromo,
-          utmSource: utmSource ? String(utmSource) : 'direct',
-          utmCampaign: utmCampaign ? String(utmCampaign) : null,
-          bannerSlot: bannerSlot ? String(bannerSlot) : null,
-          attendeeName: String(attendeeName),
-          attendeeEmail: String(attendeeEmail),
-          attendeePhone: String(attendeePhone),
-          attendeesJson: attendeeList,
-          addOnsJson: selectedAddOns,
-          splitPayJson: splitPay ?? null,
-        },
-      });
-
-      const ticketData = ticketSpecs.map((spec, idx) => {
-        const ticketCode = `${bookingCode}-T${idx + 1}`;
-        const qrPayload = JSON.stringify({
-          v: 1,
-          bookingCode,
-          ticketCode,
-          eventId: String(event._id),
-          seat: spec.seatLabel || spec.tierName,
-          sig: crypto.createHash('sha256').update(`${ticketCode}:${event._id}`).digest('hex').slice(0, 12),
+    const createdBooking = await prisma.$transaction(
+      async (tx) => {
+        const ticketData = ticketSpecs.map((spec, idx) => {
+          const ticketCode = `${bookingCode}-T${idx + 1}`;
+          const qrPayload = JSON.stringify({
+            v: 1,
+            bookingCode,
+            ticketCode,
+            eventId: event.id,
+            seat: spec.seatLabel || spec.tierName,
+            sig: crypto.createHash('sha256').update(`${ticketCode}:${event.id}`).digest('hex').slice(0, 12),
+          });
+          return {
+            ticketCode,
+            qrPayload,
+            tierName: spec.tierName,
+            seatLabel: spec.seatLabel,
+            holderName: attendeeList[idx]?.name || String(attendeeName),
+            priceInr: spec.priceInr,
+            status: 'VALID' as const,
+          };
         });
-        return {
-          bookingId: booking.id,
-          ticketCode,
-          qrPayload,
-          tierName: spec.tierName,
-          seatLabel: spec.seatLabel,
-          holderName: attendeeList[idx]?.name || String(attendeeName),
-          priceInr: spec.priceInr,
-          status: 'VALID' as const,
-        };
-      });
 
-      await tx.ticket.createMany({ data: ticketData });
-
-      await tx.payment.create({
-        data: {
-          bookingId: booking.id,
-          userId: req.user?.id ?? null,
-          txnRef,
-          razorpayOrderId: `order_${crypto.randomBytes(6).toString('hex')}`,
-          razorpayPaymentId: `pay_${crypto.randomBytes(6).toString('hex')}`,
-          utrReference: `UTR${Date.now().toString().slice(-8)}${crypto.randomInt(1000, 9999)}`,
-          method: (paymentMethod || 'UPI') as 'UPI' | 'CARD' | 'NETBANKING' | 'WALLET',
-          provider: paymentProvider || 'Razorpay UPI',
-          amountInr: totalInr,
-          status: 'CAPTURED',
-          webhookConfirmedAt: new Date(),
-          reconciliationStatus: 'MATCHED',
-        },
-      });
-
-      if (appliedPromo) {
-        await tx.promoCode.update({
-          where: { code: appliedPromo },
-          data: { usedCount: { increment: 1 } },
-        });
-      }
-
-      if (req.user?.id) {
-        const earned = Math.max(10, Math.round(totalInr * 0.02));
-        const updatedUser = await tx.user.update({
-          where: { id: req.user.id },
-          data: { ghuruCoins: { increment: earned } },
-          select: { ghuruCoins: true },
-        });
-        await tx.coinTransaction.create({
+        const booking = await tx.booking.create({
           data: {
-            userId: req.user.id,
-            delta: earned,
-            balanceAfter: updatedUser.ghuruCoins,
-            reason: `Booking ${bookingCode} cashback`,
-            bookingId: booking.id,
+            bookingCode,
+            userId: req.user?.id ?? null,
+            eventMongoId: event.id,
+            organizerPgId: event.organizerPgId,
+            eventTitle: event.title,
+            city: event.city,
+            venueName: event.venueName,
+            sessionLabel:
+              sessionLabel ||
+              (Array.isArray(event.sessions)
+                ? ((event.sessions[0] as { label?: string } | undefined)?.label ?? 'Main Session')
+                : 'Main Session'),
+            sessionDate: sessionDate || event.dateDisplay,
+            status: 'CONFIRMED',
+            subtotalInr,
+            convenienceFeeInr,
+            gstInr,
+            discountInr,
+            totalInr,
+            commissionRateApplied,
+            commissionInr,
+            promoCode: appliedPromo,
+            utmSource: utmSource ? String(utmSource) : 'direct',
+            utmCampaign: utmCampaign ? String(utmCampaign) : null,
+            bannerSlot: bannerSlot ? String(bannerSlot) : null,
+            attendeeName: String(attendeeName),
+            attendeeEmail: String(attendeeEmail),
+            attendeePhone: String(attendeePhone),
+            attendeesJson: attendeeList,
+            addOnsJson: selectedAddOns,
+            splitPayJson: splitPay ?? null,
+            tickets: { createMany: { data: ticketData } },
+            payments: {
+              create: {
+                userId: req.user?.id ?? null,
+                txnRef,
+                razorpayOrderId: `order_${crypto.randomBytes(6).toString('hex')}`,
+                razorpayPaymentId: `pay_${crypto.randomBytes(6).toString('hex')}`,
+                utrReference: `UTR${Date.now().toString().slice(-8)}${crypto.randomInt(1000, 9999)}`,
+                method: (paymentMethod || 'UPI') as 'UPI' | 'CARD' | 'NETBANKING' | 'WALLET',
+                provider: paymentProvider || 'Razorpay UPI',
+                amountInr: totalInr,
+                status: 'CAPTURED',
+                webhookConfirmedAt: new Date(),
+                reconciliationStatus: 'MATCHED',
+              },
+            },
           },
+          include: { tickets: true, payments: true },
         });
-      }
 
-      return tx.booking.findUnique({
-        where: { id: booking.id },
-        include: { tickets: true, payments: true },
-      });
-    });
+        const earned = req.user?.id ? Math.max(10, Math.round(totalInr * 0.02)) : 0;
+        const [, updatedUser] = await Promise.all([
+          appliedPromo
+            ? tx.promoCode.update({
+                where: { code: appliedPromo },
+                data: { usedCount: { increment: 1 } },
+              })
+            : Promise.resolve(null),
+          req.user?.id
+            ? tx.user.update({
+                where: { id: req.user.id },
+                data: { ghuruCoins: { increment: earned } },
+                select: { ghuruCoins: true },
+              })
+            : Promise.resolve(null),
+        ]);
 
-    // Update MongoDB seats & tier sold counts
-    if (selectedSeats.length > 0 && sessionId) {
-      await SeatReservationModel.updateMany(
-        {
-          eventId: event._id,
-          sessionId,
-          seatId: { $in: selectedSeats.map((s) => s.seatId) },
-        },
-        {
-          $set: {
-            status: 'BOOKED',
-            bookingPgId: createdBooking!.id,
-            heldUntil: null,
-          },
+        if (req.user?.id && updatedUser) {
+          await tx.coinTransaction.create({
+            data: {
+              userId: req.user.id,
+              delta: earned,
+              balanceAfter: updatedUser.ghuruCoins,
+              reason: `Booking ${bookingCode} cashback`,
+              bookingId: booking.id,
+            },
+          });
         }
-      );
+
+        return booking;
+      },
+      { maxWait: 10000, timeout: 25000 }
+    );
+
+    // Update PostgreSQL seats & tier sold counts
+    if (selectedSeats.length > 0 && sessionId) {
+      await prisma.seatReservation.updateMany({
+        where: {
+          eventId: event.id,
+          sessionId: String(sessionId),
+          seatId: { in: selectedSeats.map((s) => s.seatId) },
+        },
+        data: {
+          status: 'BOOKED',
+          bookingPgId: createdBooking!.id,
+          heldUntil: null,
+        },
+      });
     }
 
-    for (const item of selectedItems) {
-      await EventModel.updateOne(
-        { _id: event._id, 'ticketTiers.tierId': item.tierId },
-        { $inc: { 'ticketTiers.$.sold': Math.max(1, Number(item.quantity) || 1) } }
-      );
+    if (selectedItems.length > 0) {
+      const tiers = asJsonArray<{ tierId?: string; sold?: number }>(event.ticketTiers);
+      const updatedTiers = tiers.map((t) => {
+        const matched = selectedItems.find((i) => i.tierId === t.tierId);
+        if (!matched) return t;
+        return { ...t, sold: (Number(t.sold) || 0) + Math.max(1, Number(matched.quantity) || 1) };
+      });
+      await prisma.event.update({
+        where: { id: event.id },
+        data: { ticketTiers: updatedTiers as unknown as object },
+      });
     }
 
     if (req.user?.id) {
-      await NotificationModel.create({
-        userPgId: req.user.id,
-        roleScope: 'USER',
-        type: 'BOOKING',
-        title: `Booking Confirmed: ${event.title}`,
-        message: `${ticketSpecs.length} ticket(s) confirmed for ${event.dateDisplay}. Instant QR ready.`,
-        actionLabel: 'View QR Ticket',
-        link: `/ticket/${bookingCode}`,
+      await prisma.notification.create({
+        data: {
+          userPgId: req.user.id,
+          roleScope: 'USER',
+          type: 'BOOKING',
+          title: `Booking Confirmed: ${event.title}`,
+          message: `${ticketSpecs.length} ticket(s) confirmed for ${event.dateDisplay}. Instant QR ready.`,
+          actionLabel: 'View QR Ticket',
+          link: `/ticket/${bookingCode}`,
+        },
       });
     }
 
@@ -413,47 +426,51 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
     const cleanUtmCampaign = utmCampaign ? String(utmCampaign) : null;
     const cleanBannerSlot = bannerSlot ? String(bannerSlot) : null;
 
-    AnalyticsEventModel.insertMany([
-      {
-        stage: 'CHECKOUT_STARTED',
-        eventId: String(event._id),
-        organizerPgId: event.organizerPgId,
-        city: event.city,
-        category: event.category,
-        device,
-        utmSource: cleanUtmSource,
-        utmCampaign: cleanUtmCampaign,
-        bannerSlot: cleanBannerSlot,
-        isReturning,
-        userPgId: req.user?.id,
-      },
-      {
-        stage: 'PAYMENT_ATTEMPTED',
-        eventId: String(event._id),
-        organizerPgId: event.organizerPgId,
-        city: event.city,
-        category: event.category,
-        device,
-        utmSource: cleanUtmSource,
-        utmCampaign: cleanUtmCampaign,
-        bannerSlot: cleanBannerSlot,
-        isReturning,
-        userPgId: req.user?.id,
-      },
-      {
-        stage: 'PAYMENT_SUCCESSFUL',
-        eventId: String(event._id),
-        organizerPgId: event.organizerPgId,
-        city: event.city,
-        category: event.category,
-        device,
-        utmSource: cleanUtmSource,
-        utmCampaign: cleanUtmCampaign,
-        bannerSlot: cleanBannerSlot,
-        isReturning,
-        userPgId: req.user?.id,
-      },
-    ]).catch(() => {});
+    prisma.analyticsEvent
+      .createMany({
+        data: [
+          {
+            stage: 'CHECKOUT_STARTED',
+            eventId: event.id,
+            organizerPgId: event.organizerPgId,
+            city: event.city,
+            category: event.category,
+            device,
+            utmSource: cleanUtmSource,
+            utmCampaign: cleanUtmCampaign,
+            bannerSlot: cleanBannerSlot,
+            isReturning,
+            userPgId: req.user?.id ?? null,
+          },
+          {
+            stage: 'PAYMENT_ATTEMPTED',
+            eventId: event.id,
+            organizerPgId: event.organizerPgId,
+            city: event.city,
+            category: event.category,
+            device,
+            utmSource: cleanUtmSource,
+            utmCampaign: cleanUtmCampaign,
+            bannerSlot: cleanBannerSlot,
+            isReturning,
+            userPgId: req.user?.id ?? null,
+          },
+          {
+            stage: 'PAYMENT_SUCCESSFUL',
+            eventId: event.id,
+            organizerPgId: event.organizerPgId,
+            city: event.city,
+            category: event.category,
+            device,
+            utmSource: cleanUtmSource,
+            utmCampaign: cleanUtmCampaign,
+            bannerSlot: cleanBannerSlot,
+            isReturning,
+            userPgId: req.user?.id ?? null,
+          },
+        ],
+      })
+      .catch(() => {});
 
     res.status(201).json({ booking: createdBooking });
   } catch (err) {
@@ -470,10 +487,22 @@ router.get('/my', authenticate, async (req: AuthRequest, res, next) => {
     });
 
     const eventIds = [...new Set(bookings.map((b) => b.eventMongoId))];
-    const events = await EventModel.find({ _id: { $in: eventIds } })
-      .select('title coverImage venueName city dateDisplay slug')
-      .lean();
-    const eventMap = new Map(events.map((e) => [String(e._id), e]));
+    const events =
+      eventIds.length > 0
+        ? await prisma.event.findMany({
+            where: { id: { in: eventIds } },
+            select: {
+              id: true,
+              title: true,
+              coverImage: true,
+              venueName: true,
+              city: true,
+              dateDisplay: true,
+              slug: true,
+            },
+          })
+        : [];
+    const eventMap = new Map(events.map((e) => [e.id, withMongoId(e)]));
 
     const enriched = bookings.map((b) => ({
       ...b,
@@ -501,8 +530,8 @@ router.get('/:bookingCode', async (req, res, next) => {
       return;
     }
 
-    const event = await EventModel.findById(booking.eventMongoId).lean();
-    res.json({ booking, event });
+    const rawEvent = await prisma.event.findUnique({ where: { id: booking.eventMongoId } });
+    res.json({ booking, event: rawEvent ? withMongoId(rawEvent) : null });
   } catch (err) {
     next(err);
   }
@@ -546,14 +575,16 @@ router.post('/:bookingId/refund', authenticate, async (req: AuthRequest, res, ne
       },
     });
 
-    await NotificationModel.create({
-      userPgId: req.user!.id,
-      roleScope: 'USER',
-      type: 'REFUND',
-      title: `Refund Requested: ₹${booking.totalInr.toLocaleString('en-IN')}`,
-      message: `Your refund request for ${booking.eventTitle} (${booking.bookingCode}) is under review.`,
-      actionLabel: 'My Bookings',
-      link: '/my-bookings',
+    await prisma.notification.create({
+      data: {
+        userPgId: req.user!.id,
+        roleScope: 'USER',
+        type: 'REFUND',
+        title: `Refund Requested: ₹${booking.totalInr.toLocaleString('en-IN')}`,
+        message: `Your refund request for ${booking.eventTitle} (${booking.bookingCode}) is under review.`,
+        actionLabel: 'My Bookings',
+        link: '/my-bookings',
+      },
     });
 
     res.status(201).json({ refund });

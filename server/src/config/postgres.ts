@@ -1,6 +1,22 @@
 import { PrismaClient } from '@prisma/client';
 
-const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+const globalForPrisma = globalThis as unknown as {
+  prisma?: PrismaClient;
+  lastPgError?: string | null;
+};
+
+export function sanitizePgError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || 'Database connection error');
+  return raw.replace(/(postgres(?:ql)?:\/\/)([^:@\s]+):([^@\s]+)@/gi, '$1***:***@');
+}
+
+export function getLastPgError(): string | null {
+  return globalForPrisma.lastPgError ?? null;
+}
+
+export function setLastPgError(msg: string | null) {
+  globalForPrisma.lastPgError = msg;
+}
 
 export const prisma =
   globalForPrisma.prisma ??

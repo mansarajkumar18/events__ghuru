@@ -1,8 +1,6 @@
 import { prisma } from '../config/postgres.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { ReviewModel } from '../models/mongo/Review.js';
 import { maskEmail, maskPhone } from '../utils/privacy.js';
+import { withMongoIds } from '../utils/prismaCompat.js';
 
 export interface UserListFilters {
   q?: string;
@@ -251,12 +249,17 @@ export async function getUser360Profile(userId: string) {
   if (!user) return null;
 
   const [reviews, reports, sharedPhoneCount] = await Promise.all([
-    ReviewModel.find({ userPgId: userId }).sort({ createdAt: -1 }).lean(),
-    ModerationReportModel.find({
-      $or: [{ reporterName: user.name }, { targetTitle: { $regex: user.name, $options: 'i' } }],
-    })
-      .sort({ createdAt: -1 })
-      .lean(),
+    prisma.review
+      .findMany({ where: { userPgId: userId }, orderBy: { createdAt: 'desc' } })
+      .then(withMongoIds),
+    prisma.moderationReport
+      .findMany({
+        where: {
+          OR: [{ reporterName: user.name }, { targetTitle: { contains: user.name, mode: 'insensitive' } }],
+        },
+        orderBy: { createdAt: 'desc' },
+      })
+      .then(withMongoIds),
     user.phone
       ? prisma.user.count({ where: { phone: user.phone } })
       : Promise.resolve(1),
@@ -386,8 +389,8 @@ export async function sendConsentedUserCommunication(params: {
   }
 
   if (eligible.length > 0) {
-    await NotificationModel.insertMany(
-      eligible.map((u) => ({
+    await prisma.notification.createMany({
+      data: eligible.map((u) => ({
         userPgId: u.id,
         roleScope: 'USER',
         type: 'SYSTEM',
@@ -395,8 +398,8 @@ export async function sendConsentedUserCommunication(params: {
         message: params.body,
         actionLabel: 'Open Profile',
         link: '/profile',
-      }))
-    );
+      })),
+    });
   }
 
   const log = await prisma.adminCommunicationLog.create({

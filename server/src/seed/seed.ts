@@ -1,13 +1,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/postgres.js';
-import { connectMongo } from '../config/mongo.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { SeatReservationModel } from '../models/mongo/SeatReservation.js';
-import { ReviewModel } from '../models/mongo/Review.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
 
 const IMG_CONCERT =
   'https://lh3.googleusercontent.com/aida/ALJJyrDAQJr3o7NnYFjXUUQ4p7bD-3WeX80Z5_9Ili1PXwK4zwwbTDC8CQeGBBVnSqVkvm0XTC_LDUpGrDzl8wrDi56uvlIGE7a3KmyIoSkRInnCc6ESyPunj0ULEU1WiyNPwWtVMMJU7DeDFHFQYF7wO85C6dFKK36fhPnyNAkLmIrVzY8x7k7gnavKhTAbwoi7bVFA2esHjFbWqNs3-YHxT_9LKkl5TH3KA8-ecXgOMCjvgnBvxqdRAnAC';
@@ -25,21 +19,21 @@ const IMG_INDIE =
   'https://lh3.googleusercontent.com/aida/ALJJyrALwH6vPvbqeMVDMBDWbZxP3vAD7RxaSi3px4Dj_O-kud2Y_kHjcyBWfQF9JOKwZ0RtlBMwidXPN9Dq5HtJHw9_mki5-L-WhCRAo2Cea4A5m7EkWNeJttlhHux-jnjgu0w994kXTPM0nlXJP92oLUHwHxxZLV2Lf0HKwxhAmHdJdDgG8h--nfwrt5EmlgJOcnpt5xpPAx1Wk1kD8nzloHiq5-7eiKGaFsOkWdVyB_Dhu5w3x8k-WvEo';
 
 async function seed() {
-  console.log('Connecting to PostgreSQL & MongoDB...');
-  await connectMongo();
+  console.log('Connecting to Neon PostgreSQL...');
   await prisma.$connect();
 
-  // Clear MongoDB collections
-  await Promise.all([
-    EventModel.deleteMany({}),
-    SeatReservationModel.deleteMany({}),
-    ReviewModel.deleteMany({}),
-    NotificationModel.deleteMany({}),
-    ModerationReportModel.deleteMany({}),
-    PlatformConfigModel.deleteMany({}),
-  ]);
+  const existingUsers = await prisma.user.count();
+  if (existingUsers > 0 && process.env.FORCE_SEED !== '1') {
+    console.log('Database already contains data; skipping destructive reset. Set FORCE_SEED=1 to reset & seed.');
+    process.exit(0);
+  }
 
   // Clear PostgreSQL tables in FK order
+  await prisma.moderationReport.deleteMany();
+  await prisma.review.deleteMany();
+  await prisma.seatReservation.deleteMany();
+  await prisma.notification.deleteMany();
+  await prisma.platformConfig.deleteMany();
   await prisma.adminAuditLog.deleteMany();
   await prisma.refund.deleteMany();
   await prisma.payment.deleteMany();
@@ -48,6 +42,7 @@ async function seed() {
   await prisma.wishlistItem.deleteMany();
   await prisma.promoCode.deleteMany();
   await prisma.payout.deleteMany();
+  await prisma.event.deleteMany();
   await prisma.organizerProfile.deleteMany();
   await prisma.user.deleteMany();
 
@@ -204,42 +199,45 @@ async function seed() {
     ],
   });
 
-  // PlatformConfig in MongoDB
-  await PlatformConfigModel.create({
-    key: 'default',
-    commissionPercent: 8.0,
-    convenienceFeePercent: 6.5,
-    gstPercent: 18.0,
-    activeCities: [
-      { name: 'Chennai', eventCount: 248, active: true },
-      { name: 'Bengaluru', eventCount: 312, active: true },
-      { name: 'Mumbai', eventCount: 289, active: true },
-      { name: 'Delhi NCR', eventCount: 264, active: true },
-      { name: 'Hyderabad', eventCount: 190, active: true },
-      { name: 'Pune', eventCount: 142, active: true },
-    ],
-    activeCategories: [
-      { name: 'Concerts', icon: 'music_note', count: 84, active: true },
-      { name: 'Comedy', icon: 'theater_comedy', count: 52, active: true },
-      { name: 'Food Festivals', icon: 'restaurant', count: 38, active: true },
-      { name: 'Sports', icon: 'sports_cricket', count: 29, active: true },
-      { name: 'Workshops', icon: 'palette', count: 45, active: true },
-      { name: 'Tech & Meetups', icon: 'terminal', count: 36, active: true },
-      { name: 'Arts & Culture', icon: 'museum', count: 24, active: true },
-    ],
-    featuredBannerSlots: [
-      { slot: 'Hero Spotlight', eventTitle: 'Anirudh Live in Concert — Hukum World Tour', city: 'Chennai', active: true },
-      { slot: 'Weekend Headliner', eventTitle: 'Sunburn Arena: Martin Garrix Live', city: 'Bengaluru', active: true },
-    ],
-    adminRoles: [
-      { role: 'Super Admin', members: 2, permissions: ['ALL'] },
-      { role: 'Trust & Safety', members: 4, permissions: ['APPROVALS', 'MODERATION'] },
-      { role: 'Finance Ops', members: 3, permissions: ['PAYMENTS', 'REFUNDS', 'PAYOUTS'] },
-    ],
+  // PlatformConfig in PostgreSQL
+  await prisma.platformConfig.create({
+    data: {
+      key: 'default',
+      commissionPercent: 8.0,
+      convenienceFeePercent: 6.5,
+      gstPercent: 18.0,
+      activeCities: [
+        { name: 'Chennai', eventCount: 248, active: true },
+        { name: 'Bengaluru', eventCount: 312, active: true },
+        { name: 'Mumbai', eventCount: 289, active: true },
+        { name: 'Delhi NCR', eventCount: 264, active: true },
+        { name: 'Hyderabad', eventCount: 190, active: true },
+        { name: 'Pune', eventCount: 142, active: true },
+      ],
+      activeCategories: [
+        { name: 'Concerts', icon: 'music_note', count: 84, active: true },
+        { name: 'Comedy', icon: 'theater_comedy', count: 52, active: true },
+        { name: 'Food Festivals', icon: 'restaurant', count: 38, active: true },
+        { name: 'Sports', icon: 'sports_cricket', count: 29, active: true },
+        { name: 'Workshops', icon: 'palette', count: 45, active: true },
+        { name: 'Tech & Meetups', icon: 'terminal', count: 36, active: true },
+        { name: 'Arts & Culture', icon: 'museum', count: 24, active: true },
+      ],
+      featuredBannerSlots: [
+        { slot: 'Hero Spotlight', eventTitle: 'Anirudh Live in Concert — Hukum World Tour', city: 'Chennai', active: true },
+        { slot: 'Weekend Headliner', eventTitle: 'Sunburn Arena: Martin Garrix Live', city: 'Bengaluru', active: true },
+      ],
+      adminRoles: [
+        { role: 'Super Admin', members: 2, permissions: ['ALL'] },
+        { role: 'Trust & Safety', members: 4, permissions: ['APPROVALS', 'MODERATION'] },
+        { role: 'Finance Ops', members: 3, permissions: ['PAYMENTS', 'REFUNDS', 'PAYOUTS'] },
+      ],
+    },
   });
 
-  // Seed Events in MongoDB
-  const anirudhEvent = await EventModel.create({
+  // Seed Events in PostgreSQL
+  const anirudhEvent = await prisma.event.create({
+    data: {
     slug: 'anirudh-live-in-concert-chennai',
     title: 'Anirudh Live in Concert — Hukum World Tour',
     subtitle: '3-hour live stadium audio-visual spectacle with full ensemble & surprise guest artists',
@@ -341,10 +339,11 @@ async function seed() {
       { addOnId: 'addon-park', name: 'Pre-booked Car Parking (Gate 4)', description: 'Guaranteed bay near entry', priceInr: 250 },
       { addOnId: 'addon-merch', name: 'Official Hukum Tour Tee', description: 'Collect at merch booth', priceInr: 699 },
     ],
+    },
   });
 
   // Create seat map for Anirudh session 1
-  const anirudhSeats: Array<Record<string, unknown>> = [];
+  const anirudhSeats: Prisma.SeatReservationCreateManyInput[] = [];
   const rows = [
     { row: 'A', tierId: 'tier-vip', section: 'VIP Lounge Pass', priceInr: 5499 },
     { row: 'B', tierId: 'tier-gold', section: 'Gold Zone', priceInr: 2999 },
@@ -356,7 +355,7 @@ async function seed() {
       const seatId = `${r.row}${n}`;
       const isBooked = (r.row === 'B' && (n === 1 || n === 2 || n === 3 || n === 4)) || (r.row === 'A' && n <= 2);
       anirudhSeats.push({
-        eventId: anirudhEvent._id,
+        eventId: anirudhEvent.id,
         sessionId: 'sess-sun-20',
         seatId,
         section: r.section,
@@ -368,9 +367,10 @@ async function seed() {
       });
     }
   }
-  await SeatReservationModel.insertMany(anirudhSeats);
+  await prisma.seatReservation.createMany({ data: anirudhSeats });
 
-  const alexEvent = await EventModel.create({
+  const alexEvent = await prisma.event.create({
+    data: {
     slug: 'alexander-babu-live-chennai',
     title: 'Stand-up: Alexander Babu Live — Alex in Wonderland',
     subtitle: 'Bilingual musical stand-up special packed with nostalgia & acoustic wit',
@@ -408,9 +408,11 @@ async function seed() {
       { tierId: 'tier-balcony', name: 'Balcony', description: 'Elevated clear view', priceInr: 799, capacity: 200, sold: 112, perks: ['Numbered seat'], status: 'AVAILABLE' },
       { tierId: 'tier-orchestra', name: 'Orchestra Front', description: 'Rows A–F close to stage', priceInr: 1499, capacity: 100, sold: 74, perks: ['Front rows', 'Express entry'], status: 'FAST_FILLING' },
     ],
+    },
   });
 
-  const moreEvents = await EventModel.insertMany([
+  const moreEvents = await prisma.event.createManyAndReturn({
+    data: [
     {
       slug: 'chennai-food-truck-festival',
       title: 'Chennai Food Truck Festival',
@@ -638,7 +640,8 @@ async function seed() {
         { tierId: 'tier-rave', name: 'Early Entry', description: 'Entry before 11 PM', priceInr: 1299, capacity: 300, sold: 0, perks: ['Instant QR'], status: 'AVAILABLE' },
       ],
     },
-  ]);
+    ],
+  });
 
   // Promo codes in PostgreSQL
   await prisma.promoCode.createMany({
@@ -670,7 +673,7 @@ async function seed() {
     data: {
       bookingCode: 'EG-84920A',
       userId: aarav.id,
-      eventMongoId: String(anirudhEvent._id),
+      eventMongoId: anirudhEvent.id,
       organizerPgId: orgUser.id,
       eventTitle: anirudhEvent.title,
       city: anirudhEvent.city,
@@ -739,7 +742,7 @@ async function seed() {
     data: {
       bookingCode: 'EG-71042C',
       userId: aarav.id,
-      eventMongoId: String(alexEvent._id),
+      eventMongoId: alexEvent.id,
       organizerPgId: orgUser.id,
       eventTitle: alexEvent.title,
       city: alexEvent.city,
@@ -814,7 +817,7 @@ async function seed() {
     data: {
       bookingCode: 'EG-66219K',
       userId: karthik.id,
-      eventMongoId: String(alexEvent._id),
+      eventMongoId: alexEvent.id,
       organizerPgId: orgUser.id,
       eventTitle: alexEvent.title,
       city: alexEvent.city,
@@ -927,132 +930,140 @@ async function seed() {
   // Wishlist for Aarav
   await prisma.wishlistItem.createMany({
     data: [
-      { userId: aarav.id, eventMongoId: String(alexEvent._id) },
-      { userId: aarav.id, eventMongoId: String(moreEvents[0]._id) },
+      { userId: aarav.id, eventMongoId: alexEvent.id },
+      { userId: aarav.id, eventMongoId: moreEvents[0].id },
     ],
   });
 
-  // Reviews in MongoDB
-  await ReviewModel.insertMany([
-    {
-      eventId: anirudhEvent._id,
-      eventTitle: anirudhEvent.title,
-      userPgId: aarav.id,
-      userName: 'Aarav Sharma',
-      rating: 5,
-      title: 'Unmatched stadium energy & crisp QR entry!',
-      comment: 'Scanned our QR at Gate 2 in literally 4 seconds. The sound clarity in Gold Zone was unreal.',
-      tags: ['Great Sound', 'Fast Entry'],
-      organizerReply: 'Thank you Aarav! See you at the December encore show!',
-      organizerReplyAt: new Date(),
-    },
-    {
-      eventId: alexEvent._id,
-      eventTitle: alexEvent.title,
-      userPgId: karthik.id,
-      userName: 'Karthik Subramanian',
-      rating: 5,
-      title: 'Laugh-out-loud evening with family',
-      comment: 'Music Academy acoustics and Alexander Babu blending Carnatic melodies with comedy was pure gold.',
-      tags: ['Family Friendly', 'Great Venue'],
-    },
-  ]);
-
-  // Notifications in MongoDB
-  await NotificationModel.insertMany([
-    {
-      userPgId: aarav.id,
-      roleScope: 'USER',
-      type: 'BOOKING',
-      title: `Booking Confirmed: Anirudh Live (${booking1.bookingCode})`,
-      message: '2 Gold Zone seats (B3, B4) confirmed for Sun, 20 Dec. Your offline QR pass is ready.',
-      actionLabel: 'View QR Ticket',
-      link: `/ticket/${booking1.bookingCode}`,
-      read: false,
-    },
-    {
-      userPgId: aarav.id,
-      roleScope: 'USER',
-      type: 'PRICE_DROP',
-      title: 'Early Bird Alert: IPL Fan Screening',
-      message: 'Fan Stand Passes in Chennai now start at ₹499 with ₹200 F&B voucher included.',
-      actionLabel: 'Explore Event',
-      link: `/events/${moreEvents[1].slug}`,
-      read: false,
-    },
-    {
-      userPgId: aarav.id,
-      roleScope: 'USER',
-      type: 'REFUND',
-      title: 'Ghuru Coins Credited: +120 Coins',
-      message: `Earned on booking ${booking2.bookingCode}. Redeem on your next checkout!`,
-      actionLabel: 'View Profile',
-      link: '/profile',
-      read: true,
-    },
-  ]);
-
-  // Moderation reports in MongoDB
-  const flaggedRev = await ReviewModel.create({
-    eventId: anirudhEvent._id,
-    eventTitle: anirudhEvent.title,
-    userPgId: karthik.id,
-    userName: 'Karthik Subramanian',
-    rating: 4,
-    title: 'DM for spare VIP pass',
-    comment: 'Great vibe! Message t.me/resale_passes if anyone needs extra VIP tickets.',
-    moderationStatus: 'FLAGGED',
-    autoFlagReasons: ['Contains external link / resale solicitation'],
-    organizerReply: 'Please only purchase verified passes on Event Ghuru.',
-    organizerReplyAt: new Date(),
+  // Reviews in PostgreSQL
+  await prisma.review.createMany({
+    data: [
+      {
+        eventId: anirudhEvent.id,
+        eventTitle: anirudhEvent.title,
+        userPgId: aarav.id,
+        userName: 'Aarav Sharma',
+        rating: 5,
+        title: 'Unmatched stadium energy & crisp QR entry!',
+        comment: 'Scanned our QR at Gate 2 in literally 4 seconds. The sound clarity in Gold Zone was unreal.',
+        tags: ['Great Sound', 'Fast Entry'],
+        organizerReply: 'Thank you Aarav! See you at the December encore show!',
+        organizerReplyAt: new Date(),
+      },
+      {
+        eventId: alexEvent.id,
+        eventTitle: alexEvent.title,
+        userPgId: karthik.id,
+        userName: 'Karthik Subramanian',
+        rating: 5,
+        title: 'Laugh-out-loud evening with family',
+        comment: 'Music Academy acoustics and Alexander Babu blending Carnatic melodies with comedy was pure gold.',
+        tags: ['Family Friendly', 'Great Venue'],
+      },
+    ],
   });
 
-  await ModerationReportModel.insertMany([
-    {
-      targetType: 'EVENT',
-      targetId: String(moreEvents[4]._id),
-      targetTitle: 'Bandra Sunset Indie Acoustic Night',
-      targetOwnerId: pulseUser.id,
-      organizerName: 'Pulse Collective Pvt Ltd',
-      city: 'Mumbai',
-      category: 'Concerts',
-      reason: 'Unverified organizer badge display check & sound permit check',
-      details: 'Automated trust check flagged unverified KYC organizer hosting >200 capacity event.',
-      reporterName: 'Trust & Safety Engine',
-      severity: 'HIGH',
-      status: 'OPEN',
+  // Notifications in PostgreSQL
+  await prisma.notification.createMany({
+    data: [
+      {
+        userPgId: aarav.id,
+        roleScope: 'USER',
+        type: 'BOOKING',
+        title: `Booking Confirmed: Anirudh Live (${booking1.bookingCode})`,
+        message: '2 Gold Zone seats (B3, B4) confirmed for Sun, 20 Dec. Your offline QR pass is ready.',
+        actionLabel: 'View QR Ticket',
+        link: `/ticket/${booking1.bookingCode}`,
+        read: false,
+      },
+      {
+        userPgId: aarav.id,
+        roleScope: 'USER',
+        type: 'PRICE_DROP',
+        title: 'Early Bird Alert: IPL Fan Screening',
+        message: 'Fan Stand Passes in Chennai now start at ₹499 with ₹200 F&B voucher included.',
+        actionLabel: 'Explore Event',
+        link: `/events/${moreEvents[1].slug}`,
+        read: false,
+      },
+      {
+        userPgId: aarav.id,
+        roleScope: 'USER',
+        type: 'REFUND',
+        title: 'Ghuru Coins Credited: +120 Coins',
+        message: `Earned on booking ${booking2.bookingCode}. Redeem on your next checkout!`,
+        actionLabel: 'View Profile',
+        link: '/profile',
+        read: true,
+      },
+    ],
+  });
+
+  // Moderation reports in PostgreSQL
+  const flaggedRev = await prisma.review.create({
+    data: {
+      eventId: anirudhEvent.id,
+      eventTitle: anirudhEvent.title,
+      userPgId: karthik.id,
+      userName: 'Karthik Subramanian',
+      rating: 4,
+      title: 'DM for spare VIP pass',
+      comment: 'Great vibe! Message t.me/resale_passes if anyone needs extra VIP tickets.',
+      moderationStatus: 'FLAGGED',
+      autoFlagReasons: ['Contains external link / resale solicitation'],
+      organizerReply: 'Please only purchase verified passes on Event Ghuru.',
+      organizerReplyAt: new Date(),
     },
-    {
-      targetType: 'REVIEW',
-      targetId: String(flaggedRev._id),
-      targetTitle: 'Promotional link in comment section',
-      targetOwnerId: karthik.id,
-      organizerName: 'Noise & Grains Live',
-      city: 'Chennai',
-      category: 'Concerts',
-      reason: 'Contains external ticket resale Telegram link',
-      details: 'Flagged by keyword filter for scalping solicitation.',
-      reporterPgId: 'SYSTEM_AUTOMOD',
-      reporterName: 'Auto-Moderation',
-      severity: 'MEDIUM',
-      status: 'OPEN',
-    },
-    {
-      targetType: 'IMAGE',
-      targetId: String(moreEvents[4]._id),
-      targetTitle: 'Poster artwork watermark / copyright check',
-      targetOwnerId: pulseUser.id,
-      organizerName: 'Pulse Collective Pvt Ltd',
-      city: 'Mumbai',
-      category: 'Concerts',
-      reason: 'Poster contains unverified sponsor logos',
-      details: 'Reported by community partner for trademark review.',
-      reporterName: 'Aarav Sharma',
-      reporterPgId: aarav.id,
-      severity: 'LOW',
-      status: 'OPEN',
-    },
-  ]);
+  });
+
+  await prisma.moderationReport.createMany({
+    data: [
+      {
+        targetType: 'EVENT',
+        targetId: moreEvents[4].id,
+        targetTitle: 'Bandra Sunset Indie Acoustic Night',
+        targetOwnerId: pulseUser.id,
+        organizerName: 'Pulse Collective Pvt Ltd',
+        city: 'Mumbai',
+        category: 'Concerts',
+        reason: 'Unverified organizer badge display check & sound permit check',
+        details: 'Automated trust check flagged unverified KYC organizer hosting >200 capacity event.',
+        reporterName: 'Trust & Safety Engine',
+        severity: 'HIGH',
+        status: 'OPEN',
+      },
+      {
+        targetType: 'REVIEW',
+        targetId: flaggedRev.id,
+        targetTitle: 'Promotional link in comment section',
+        targetOwnerId: karthik.id,
+        organizerName: 'Noise & Grains Live',
+        city: 'Chennai',
+        category: 'Concerts',
+        reason: 'Contains external ticket resale Telegram link',
+        details: 'Flagged by keyword filter for scalping solicitation.',
+        reporterPgId: 'SYSTEM_AUTOMOD',
+        reporterName: 'Auto-Moderation',
+        severity: 'MEDIUM',
+        status: 'OPEN',
+      },
+      {
+        targetType: 'IMAGE',
+        targetId: moreEvents[4].id,
+        targetTitle: 'Poster artwork watermark / copyright check',
+        targetOwnerId: pulseUser.id,
+        organizerName: 'Pulse Collective Pvt Ltd',
+        city: 'Mumbai',
+        category: 'Concerts',
+        reason: 'Poster contains unverified sponsor logos',
+        details: 'Reported by community partner for trademark review.',
+        reporterName: 'Aarav Sharma',
+        reporterPgId: aarav.id,
+        severity: 'LOW',
+        status: 'OPEN',
+      },
+    ],
+  });
 
   console.log('Seed complete! Demo accounts:');
   console.log('  Customer : aarav@eventghuru.in / password123');

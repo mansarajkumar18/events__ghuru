@@ -1,13 +1,10 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { ExportJobModel } from '../models/mongo/ExportJob.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
-import { ScheduledReportModel } from '../models/mongo/ScheduledReport.js';
 import type { AuthUser } from '../middleware/auth.js';
 import { maskBankLast4, maskEmail, maskGstin, maskPan, maskPhone } from '../utils/privacy.js';
 import { buildCsvBuffer, buildPdfSummaryBuffer, buildXlsxBuffer } from '../utils/exportFormatters.js';
+import { asJsonArray, withMongoId } from '../utils/prismaCompat.js';
 import { writeAuditLog } from './auditLogService.js';
 import { dispatchReportEmail } from './emailService.js';
 import { getActionRequiredQueue, resolveDateWindow } from './metricsService.js';
@@ -299,9 +296,11 @@ export async function generateReportDataset(params: {
         orderBy: { createdAt: 'desc' },
         take: 5000,
       }),
-      EventModel.find({}).select('_id city category organizerPgId organizerName').lean(),
+      prisma.event.findMany({
+        select: { id: true, city: true, category: true, organizerPgId: true, organizerName: true },
+      }),
     ]);
-    const evMap = new Map(events.map((e) => [String(e._id), e]));
+    const evMap = new Map(events.map((e) => [e.id, e]));
     const filtered = bookings.filter((b) => {
       const ev = evMap.get(b.eventMongoId);
       const city = b.city || ev?.city || '';
@@ -363,9 +362,9 @@ export async function generateReportDataset(params: {
         orderBy: { paidAt: 'desc' },
         take: 5000,
       }),
-      EventModel.find({}).select('_id category').lean(),
+      prisma.event.findMany({ select: { id: true, category: true } }),
     ]);
-    const evCatMap = new Map(events.map((e) => [String(e._id), e.category]));
+    const evCatMap = new Map(events.map((e) => [e.id, e.category]));
     const filtered = payments.filter((p) => {
       const cat = evCatMap.get(p.booking.eventMongoId) || '';
       if (cityFilter && (p.booking.city || '').toLowerCase() !== cityFilter.toLowerCase())
@@ -418,9 +417,9 @@ export async function generateReportDataset(params: {
         orderBy: { requestedAt: 'desc' },
         take: 5000,
       }),
-      EventModel.find({}).select('_id category').lean(),
+      prisma.event.findMany({ select: { id: true, category: true } }),
     ]);
-    const evCatMap = new Map(events.map((e) => [String(e._id), e.category]));
+    const evCatMap = new Map(events.map((e) => [e.id, e.category]));
     const filtered = refunds.filter((r) => {
       const cat = evCatMap.get(r.booking.eventMongoId) || '';
       if (cityFilter && (r.booking.city || '').toLowerCase() !== cityFilter.toLowerCase())
@@ -489,14 +488,15 @@ export async function generateReportDataset(params: {
       settledCount: filtered.filter((p) => p.status === 'PAID').length,
     };
   } else if (params.reportType === 'events') {
-    const events = await EventModel.find({
-      ...(cityFilter ? { city: new RegExp(`^${cityFilter}$`, 'i') } : {}),
-      ...(catFilter ? { category: new RegExp(`^${catFilter}$`, 'i') } : {}),
-      ...(statusFilter ? { status: statusFilter } : {}),
-    })
-      .sort({ createdAt: -1 })
-      .limit(2000)
-      .lean();
+    const events = await prisma.event.findMany({
+      where: {
+        ...(cityFilter ? { city: { equals: cityFilter, mode: 'insensitive' } } : {}),
+        ...(catFilter ? { category: { equals: catFilter, mode: 'insensitive' } } : {}),
+        ...(statusFilter ? { status: statusFilter } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+    });
     const bookings = await prisma.booking.findMany({
       where: { status: { in: ['CONFIRMED', 'REFUNDED'] } },
       select: {
@@ -516,13 +516,13 @@ export async function generateReportDataset(params: {
       orgSearch ? (e.organizerName || '').toLowerCase().includes(orgSearch) : true
     );
     rows = filtered.map((e) => {
-      const stats = byEv.get(String(e._id)) || { sold: 0, gmv: 0 };
-      const cap = ((e.ticketTiers || []) as Array<{ capacity?: number }>).reduce(
+      const stats = byEv.get(e.id) || { sold: 0, gmv: 0 };
+      const cap = asJsonArray<{ capacity?: number }>(e.ticketTiers).reduce(
         (s, t) => s + (t.capacity || 0),
         0
       );
       return {
-        eventId: String(e._id),
+        eventId: e.id,
         title: e.title,
         city: e.city,
         category: e.category,
@@ -546,7 +546,7 @@ export async function generateReportDataset(params: {
         include: { user: { select: { email: true } } },
         orderBy: { createdAt: 'desc' },
       }),
-      EventModel.find({}).select('organizerPgId').lean(),
+      prisma.event.findMany({ select: { organizerPgId: true } }),
     ]);
     const evCounts = new Map<string, number>();
     for (const e of events) {
@@ -642,10 +642,9 @@ export async function generateReportDataset(params: {
 }
 
 export async function processExportJob(jobId: string) {
-  const job = await ExportJobModel.findOne({ jobId });
+  const job = await prisma.exportJob.findUnique({ where: { jobId } });
   if (!job) return;
-  job.status = 'PROCESSING';
-  await job.save();
+  await prisma.exportJob.update({ where: { jobId }, data: { status: 'PROCESSING' } });
   try {
     const dataset = await generateReportDataset({
       reportType: job.reportType as ReportType,
@@ -655,45 +654,59 @@ export async function processExportJob(jobId: string) {
     });
     const rendered = renderReportBuffer({
       reportType: job.reportType as ReportType,
-      format: job.format,
+      format: job.format as 'csv' | 'xlsx' | 'pdf',
       headers: dataset.headers,
       rows: dataset.rows,
       totals: dataset.totals,
       filters: (job.filters || {}) as ReportFilters,
     });
-    job.status = 'COMPLETED';
-    job.rowCount = dataset.rows.length;
-    job.totalsJson = dataset.totals;
-    job.mimeType = rendered.mimeType;
-    job.fileBase64 = rendered.buffer.toString('base64');
-    job.completedAt = new Date();
-    await job.save();
+    await prisma.exportJob.update({
+      where: { jobId },
+      data: {
+        status: 'COMPLETED',
+        rowCount: dataset.rows.length,
+        totalsJson: dataset.totals as object,
+        mimeType: rendered.mimeType,
+        fileBase64: rendered.buffer.toString('base64'),
+        completedAt: new Date(),
+      },
+    });
 
-    await NotificationModel.create({
-      userPgId: job.requestedById,
-      roleScope: 'ADMIN',
-      type: 'EXPORT_READY',
-      priority: 'NORMAL',
-      title: `Export Ready: ${REPORT_DEFINITIONS[job.reportType as ReportType].label}`,
-      message: `${dataset.rows.length} rows exported (${job.format.toUpperCase()}). Link valid for 24 hours.`,
-      actionLabel: 'Download Report',
-      link: `/admin/reports?tab=jobs&jobId=${encodeURIComponent(job.jobId)}`,
-    }).catch(() => {});
+    await prisma.notification
+      .create({
+        data: {
+          userPgId: job.requestedById,
+          roleScope: 'ADMIN',
+          type: 'EXPORT_READY',
+          priority: 'NORMAL',
+          title: `Export Ready: ${REPORT_DEFINITIONS[job.reportType as ReportType].label}`,
+          message: `${dataset.rows.length} rows exported (${job.format.toUpperCase()}). Link valid for 24 hours.`,
+          actionLabel: 'Download Report',
+          link: `/admin/reports?tab=jobs&jobId=${encodeURIComponent(job.jobId)}`,
+        },
+      })
+      .catch(() => {});
   } catch (err) {
-    job.status = 'FAILED';
-    job.errorMessage = err instanceof Error ? err.message : 'Background export job failed';
-    await job.save();
+    const errMsg = err instanceof Error ? err.message : 'Background export job failed';
+    await prisma.exportJob.update({
+      where: { jobId },
+      data: { status: 'FAILED', errorMessage: errMsg },
+    });
 
-    await NotificationModel.create({
-      userPgId: job.requestedById,
-      roleScope: 'ADMIN',
-      type: 'ALERT',
-      priority: 'CRITICAL',
-      title: `Export Failed: ${job.reportType}`,
-      message: job.errorMessage,
-      actionLabel: 'View Export Jobs',
-      link: '/admin/reports?tab=jobs',
-    }).catch(() => {});
+    await prisma.notification
+      .create({
+        data: {
+          userPgId: job.requestedById,
+          roleScope: 'ADMIN',
+          type: 'ALERT',
+          priority: 'CRITICAL',
+          title: `Export Failed: ${job.reportType}`,
+          message: errMsg,
+          actionLabel: 'View Export Jobs',
+          link: '/admin/reports?tab=jobs',
+        },
+      })
+      .catch(() => {});
   }
 }
 
@@ -708,7 +721,7 @@ export async function enqueueExportJob(params: {
 }) {
   const jobId = `EXP_${Date.now()}_${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const downloadToken = crypto.randomBytes(24).toString('hex');
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24h expiry
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const ext = params.format;
   const mime =
     params.format === 'xlsx'
@@ -717,20 +730,22 @@ export async function enqueueExportJob(params: {
         ? 'application/pdf'
         : 'text/csv; charset=utf-8';
 
-  const job = await ExportJobModel.create({
-    jobId,
-    reportType: params.reportType,
-    format: params.format,
-    filters: params.filters,
-    columns: params.columns,
-    includePii: params.includePii,
-    requestedById: params.actor.id,
-    requestedByEmail: params.actor.email,
-    status: 'PENDING',
-    fileName: `event-ghuru-${params.reportType}-${jobId}.${ext}`,
-    mimeType: mime,
-    downloadToken,
-    expiresAt,
+  const job = await prisma.exportJob.create({
+    data: {
+      jobId,
+      reportType: params.reportType,
+      format: params.format,
+      filters: params.filters as object,
+      columns: params.columns,
+      includePii: params.includePii,
+      requestedById: params.actor.id,
+      requestedByEmail: params.actor.email,
+      status: 'PENDING',
+      fileName: `event-ghuru-${params.reportType}-${jobId}.${ext}`,
+      mimeType: mime,
+      downloadToken,
+      expiresAt,
+    },
   });
 
   await writeAuditLog({
@@ -747,7 +762,7 @@ export async function enqueueExportJob(params: {
     processExportJob(jobId).catch(() => {});
   });
 
-  return job;
+  return withMongoId(job);
 }
 
 export function computeNextRunAt(frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY', hourIst: number, from = new Date()): Date {
@@ -755,7 +770,6 @@ export function computeNextRunAt(frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY', hour
   if (frequency === 'DAILY') base.setUTCDate(base.getUTCDate() + 1);
   else if (frequency === 'WEEKLY') base.setUTCDate(base.getUTCDate() + 7);
   else base.setUTCMonth(base.getUTCMonth() + 1);
-  // Set approx UTC hour corresponding to IST hour (IST = UTC + 5:30)
   const utcMinutes = hourIst * 60 - 330;
   const normalizedUtcMin = ((utcMinutes % 1440) + 1440) % 1440;
   base.setUTCHours(Math.floor(normalizedUtcMin / 60), normalizedUtcMin % 60, 0, 0);
@@ -773,7 +787,7 @@ export async function runScheduledReportById(
     customSender?: (payload: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>;
   }
 ) {
-  const sched = await ScheduledReportModel.findById(scheduleId);
+  const sched = await prisma.scheduledReport.findUnique({ where: { id: scheduleId } });
   if (!sched) throw new Error('Scheduled report not found');
 
   try {
@@ -803,7 +817,7 @@ export async function runScheduledReportById(
 
     const rendered = renderReportBuffer({
       reportType: sched.reportType as ReportType,
-      format: sched.format,
+      format: sched.format as 'csv' | 'xlsx' | 'pdf',
       headers: dataset.headers,
       rows: dataset.rows,
       totals: combinedTotals,
@@ -828,60 +842,89 @@ export async function runScheduledReportById(
       customSender: options?.customSender,
     });
 
-    sched.lastRunAt = new Date();
-    sched.lastTotalsJson = combinedTotals;
-    sched.nextRunAt = computeNextRunAt(sched.frequency, sched.hourIst, new Date());
+    const nextRunAt = computeNextRunAt(
+      sched.frequency as 'DAILY' | 'WEEKLY' | 'MONTHLY',
+      sched.hourIst,
+      new Date()
+    );
 
     if (!mailResult.delivered) {
-      sched.lastStatus = 'FAILED';
-      sched.lastError = mailResult.message;
-      await sched.save();
+      const updated = await prisma.scheduledReport.update({
+        where: { id: sched.id },
+        data: {
+          lastRunAt: new Date(),
+          lastTotalsJson: combinedTotals as object,
+          nextRunAt,
+          lastStatus: 'FAILED',
+          lastError: mailResult.message,
+        },
+      });
 
-      await NotificationModel.create({
-        roleScope: 'ADMIN',
-        type: 'ALERT',
-        priority: 'CRITICAL',
-        title: `Scheduled Report Failed: ${sched.name}`,
-        message: `${mailResult.message}. Exact totals were still computed for review.`,
-        actionLabel: 'Check Schedules',
-        link: '/admin/reports?tab=schedules',
-      }).catch(() => {});
+      await prisma.notification
+        .create({
+          data: {
+            roleScope: 'ADMIN',
+            type: 'ALERT',
+            priority: 'CRITICAL',
+            title: `Scheduled Report Failed: ${sched.name}`,
+            message: `${mailResult.message}. Exact totals were still computed for review.`,
+            actionLabel: 'Check Schedules',
+            link: '/admin/reports?tab=schedules',
+          },
+        })
+        .catch(() => {});
 
-      return { ok: false, schedule: sched, totals: combinedTotals, mailResult };
+      return { ok: false, schedule: withMongoId(updated), totals: combinedTotals, mailResult };
     }
 
-    sched.lastStatus = 'SUCCESS';
-    sched.lastError = undefined;
-    await sched.save();
+    const updated = await prisma.scheduledReport.update({
+      where: { id: sched.id },
+      data: {
+        lastRunAt: new Date(),
+        lastTotalsJson: combinedTotals as object,
+        nextRunAt,
+        lastStatus: 'SUCCESS',
+        lastError: null,
+      },
+    });
 
-    await NotificationModel.create({
-      roleScope: 'ADMIN',
-      type: 'SCHEDULED_REPORT',
-      priority: 'NORMAL',
-      title: `Scheduled Report Sent: ${sched.name}`,
-      message: `Dispatched to ${sched.recipients.join(', ')} (${dataset.rows.length} rows).`,
-      actionLabel: 'View Reports',
-      link: '/admin/reports?tab=schedules',
-    }).catch(() => {});
+    await prisma.notification
+      .create({
+        data: {
+          roleScope: 'ADMIN',
+          type: 'SCHEDULED_REPORT',
+          priority: 'NORMAL',
+          title: `Scheduled Report Sent: ${sched.name}`,
+          message: `Dispatched to ${sched.recipients.join(', ')} (${dataset.rows.length} rows).`,
+          actionLabel: 'View Reports',
+          link: '/admin/reports?tab=schedules',
+        },
+      })
+      .catch(() => {});
 
-    return { ok: true, schedule: sched, totals: combinedTotals, mailResult };
+    return { ok: true, schedule: withMongoId(updated), totals: combinedTotals, mailResult };
   } catch (err) {
-    sched.lastRunAt = new Date();
-    sched.lastStatus = 'FAILED';
-    sched.lastError = err instanceof Error ? err.message : 'Scheduled report generation error';
-    await sched.save();
+    const errMsg = err instanceof Error ? err.message : 'Scheduled report generation error';
+    const updated = await prisma.scheduledReport.update({
+      where: { id: sched.id },
+      data: { lastRunAt: new Date(), lastStatus: 'FAILED', lastError: errMsg },
+    });
 
-    await NotificationModel.create({
-      roleScope: 'ADMIN',
-      type: 'ALERT',
-      priority: 'CRITICAL',
-      title: `Scheduled Report Error: ${sched.name}`,
-      message: sched.lastError,
-      actionLabel: 'Inspect Schedules',
-      link: '/admin/reports?tab=schedules',
-    }).catch(() => {});
+    await prisma.notification
+      .create({
+        data: {
+          roleScope: 'ADMIN',
+          type: 'ALERT',
+          priority: 'CRITICAL',
+          title: `Scheduled Report Error: ${sched.name}`,
+          message: errMsg,
+          actionLabel: 'Inspect Schedules',
+          link: '/admin/reports?tab=schedules',
+        },
+      })
+      .catch(() => {});
 
-    return { ok: false, schedule: sched, error: sched.lastError };
+    return { ok: false, schedule: withMongoId(updated), error: errMsg };
   }
 }
 
@@ -889,12 +932,12 @@ export function startScheduledReportsRunner() {
   const intervalMs = 15 * 60 * 1000;
   return setInterval(async () => {
     try {
-      const due = await ScheduledReportModel.find({
-        enabled: true,
-        nextRunAt: { $lte: new Date() },
-      }).limit(10);
+      const due = await prisma.scheduledReport.findMany({
+        where: { enabled: true, nextRunAt: { lte: new Date() } },
+        take: 10,
+      });
       for (const item of due) {
-        await runScheduledReportById(String(item._id));
+        await runScheduledReportById(item.id);
       }
     } catch {
       // ignore scheduler tick error when DB is temporarily offline

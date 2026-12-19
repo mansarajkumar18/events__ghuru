@@ -1,6 +1,6 @@
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
 import { maskEmail, maskName, maskPhone } from '../utils/privacy.js';
+import { withMongoId } from '../utils/prismaCompat.js';
 import { computePeriodMetrics, resolveDateWindow } from './metricsService.js';
 import {
   fetchRazorpayOrderPayments,
@@ -92,13 +92,15 @@ async function fetchMatchingPaymentsScope(filters: PaymentListFilters) {
   const window = resolveDateWindow(filters.range, filters.from, filters.to);
 
   const [allEvents, organizers] = await Promise.all([
-    EventModel.find({}).select('_id title category city organizerPgId').lean(),
+    prisma.event.findMany({
+      select: { id: true, title: true, category: true, city: true, organizerPgId: true },
+    }),
     prisma.organizerProfile.findMany({
       select: { userId: true, id: true, brandName: true },
     }),
   ]);
 
-  const eventMap = new Map(allEvents.map((e) => [String(e._id), e]));
+  const eventMap = new Map(allEvents.map((e) => [e.id, e]));
   const orgByUserId = new Map(organizers.map((o) => [o.userId, o]));
 
   const where: Record<string, unknown> = {
@@ -338,7 +340,12 @@ export async function getPaymentDetail(paymentId: string) {
   if (!payment) return null;
 
   const [ev, organizerProfile, webhooks] = await Promise.all([
-    EventModel.findById(payment.booking.eventMongoId).select('title category city venueName slug').lean(),
+    prisma.event
+      .findUnique({
+        where: { id: payment.booking.eventMongoId },
+        select: { id: true, title: true, category: true, city: true, venueName: true, slug: true },
+      })
+      .then((r) => (r ? withMongoId(r) : null)),
     payment.booking.organizerPgId
       ? prisma.organizerProfile.findUnique({
           where: { userId: payment.booking.organizerPgId },

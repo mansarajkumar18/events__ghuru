@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/postgres.js';
+import { asJsonArray, asJsonObject, withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 import {
   authenticate,
   hasAdminPermission,
@@ -13,14 +15,6 @@ import {
   ADMIN_PERMISSIONS,
   ROLE_PERMISSION_PRESETS,
 } from '../constants/permissions.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { ExportJobModel } from '../models/mongo/ExportJob.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
-import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
-import { ReviewModel } from '../models/mongo/Review.js';
-import { SavedViewModel } from '../models/mongo/SavedView.js';
-import { ScheduledReportModel } from '../models/mongo/ScheduledReport.js';
-import { NotificationModel } from '../models/mongo/Notification.js';
 import { getEmailProviderStatus } from '../services/emailService.js';
 import {
   REPORT_DEFINITIONS,
@@ -120,7 +114,6 @@ import {
   buildAnalyticsCsv,
   getComprehensiveAnalytics,
 } from '../services/analyticsService.js';
-import { SettingsVersionModel } from '../models/mongo/SettingsVersion.js';
 import {
   computeOrderFeeSnapshot,
   getCityOrCategoryImpact,
@@ -250,12 +243,16 @@ router.get(
 
 router.get('/notifications', requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD), async (_req, res, next) => {
   try {
-    const [notifications, health] = await Promise.all([
-      NotificationModel.find({ roleScope: 'ADMIN' }).sort({ createdAt: -1 }).limit(20).lean(),
+    const [rawNotifications, health] = await Promise.all([
+      prisma.notification.findMany({
+        where: { roleScope: 'ADMIN' },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
       checkSystemHealth().catch(() => null),
     ]);
     res.json({
-      notifications,
+      notifications: withMongoIds(rawNotifications),
       anomalies: health?.anomalies ?? [],
     });
   } catch (err) {
@@ -268,10 +265,10 @@ router.patch(
   requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD),
   async (req, res, next) => {
     try {
-      await NotificationModel.updateOne(
-        { _id: String(req.params.id), roleScope: 'ADMIN' },
-        { $set: { read: true } }
-      );
+      await prisma.notification.updateMany({
+        where: { id: String(req.params.id), roleScope: 'ADMIN' },
+        data: { read: true },
+      });
       res.json({ ok: true });
     } catch (err) {
       next(err);
@@ -295,47 +292,72 @@ router.get('/approvals', requirePermission(ADMIN_PERMISSIONS.APPROVE_EVENTS), as
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 15));
 
-    const mongoFilter: Record<string, unknown> = {};
+    const eventWhere: Prisma.EventWhereInput = {};
     if (statusFilter && statusFilter !== 'ALL') {
-      mongoFilter.status = statusFilter;
+      eventWhere.status = statusFilter;
     } else {
-      mongoFilter.status = {
-        $in: ['PENDING_APPROVAL', 'CHANGES_REQUESTED', 'SCHEDULED', 'LIVE', 'REJECTED'],
+      eventWhere.status = {
+        in: ['PENDING_APPROVAL', 'CHANGES_REQUESTED', 'SCHEDULED', 'LIVE', 'REJECTED'],
       };
     }
-    if (city && city !== 'All') mongoFilter.city = city;
-    if (category && category !== 'All') mongoFilter.category = category;
-    if (organizerId && organizerId !== 'All') mongoFilter.organizerPgId = organizerId;
+    if (city && city !== 'All') eventWhere.city = city;
+    if (category && category !== 'All') eventWhere.category = category;
+    if (organizerId && organizerId !== 'All') eventWhere.organizerPgId = organizerId;
     if (q) {
-      const rx = new RegExp(q, 'i');
-      mongoFilter.$or = [{ title: rx }, { venueName: rx }, { organizerName: rx }, { city: rx }];
+      eventWhere.OR = [
+        { title: { contains: q, mode: 'insensitive' } },
+        { venueName: { contains: q, mode: 'insensitive' } },
+        { organizerName: { contains: q, mode: 'insensitive' } },
+        { city: { contains: q, mode: 'insensitive' } },
+      ];
     }
     if (submittedFrom || submittedTo) {
-      const range: Record<string, Date> = {};
-      if (submittedFrom) range.$gte = new Date(submittedFrom);
-      if (submittedTo) range.$lte = new Date(submittedTo + 'T23:59:59.999Z');
-      mongoFilter.submittedAt = range;
+      const range: Prisma.DateTimeFilter = {};
+      if (submittedFrom) range.gte = new Date(submittedFrom);
+      if (submittedTo) range.lte = new Date(submittedTo + 'T23:59:59.999Z');
+      eventWhere.submittedAt = range;
     }
     if (eventFrom || eventTo) {
-      const range: Record<string, Date> = {};
-      if (eventFrom) range.$gte = new Date(eventFrom);
-      if (eventTo) range.$lte = new Date(eventTo + 'T23:59:59.999Z');
-      mongoFilter.startAt = range;
+      const range: Prisma.DateTimeNullableFilter = {};
+      if (eventFrom) range.gte = new Date(eventFrom);
+      if (eventTo) range.lte = new Date(eventTo + 'T23:59:59.999Z');
+      eventWhere.startAt = range;
     }
 
-    const sortObj: Record<string, 1 | -1> =
+    const orderBy: Prisma.EventOrderByWithRelationInput[] =
       sortParam === 'newest'
-        ? { submittedAt: -1, createdAt: -1 }
+        ? [{ submittedAt: 'desc' }, { createdAt: 'desc' }]
         : sortParam === 'event_date'
-          ? { startAt: 1, createdAt: 1 }
-          : { submittedAt: 1, createdAt: 1 };
+          ? [{ startAt: 'asc' }, { createdAt: 'asc' }]
+          : [{ submittedAt: 'asc' }, { createdAt: 'asc' }];
 
-    const [rawEvents, cfg, orgProfiles, countRows] = await Promise.all([
-      EventModel.find(mongoFilter).sort(sortObj).lean(),
-      PlatformConfigModel.findOne({ key: 'default' }).lean(),
+    const [rawEventRows, cfg, orgProfiles, countRows] = await Promise.all([
+      prisma.event.findMany({ where: eventWhere, orderBy }),
+      prisma.platformConfig.findUnique({ where: { key: 'default' } }),
       prisma.organizerProfile.findMany({ select: { userId: true, brandName: true, kycStatus: true, gstin: true, pan: true } }),
-      EventModel.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+      prisma.event.groupBy({ by: ['status'], _count: { _all: true } }),
     ]);
+
+    const rawEvents = rawEventRows.map((row) => ({
+      ...withMongoId(row),
+      subtitle: row.subtitle ?? undefined,
+      address: row.address ?? undefined,
+      lat: row.lat ?? undefined,
+      lng: row.lng ?? undefined,
+      coverImage: row.coverImage ?? undefined,
+      galleryImages: asJsonArray<string>(row.galleryImages),
+      dateDisplay: row.dateDisplay ?? undefined,
+      refundPolicy: row.refundPolicy ?? undefined,
+      termsAndConditions: row.termsAndConditions ?? undefined,
+      highlights: asJsonArray<string>(row.highlights),
+      ticketTiers: asJsonArray<{
+        tierId?: string;
+        name: string;
+        priceInr: number;
+        capacity: number;
+        sold?: number;
+      }>(row.ticketTiers),
+    }));
 
     const orgByUser = new Map(orgProfiles.map((o) => [o.userId, o]));
     const platformConfig = {
@@ -408,9 +430,9 @@ router.get('/approvals', requirePermission(ADMIN_PERMISSIONS.APPROVE_EVENTS), as
       ALL: 0,
     };
     for (const c of countRows) {
-      if (typeof c._id === 'string' && c._id in counts) {
-        counts[c._id] = c.count;
-        counts.ALL += c.count;
+      if (typeof c.status === 'string' && c.status in counts) {
+        counts[c.status] = c._count._all;
+        counts.ALL += c._count._all;
       }
     }
 
@@ -489,21 +511,28 @@ router.post(
         }
 
         const nextStatus = decision === 'APPROVE' ? 'LIVE' : 'REJECTED';
-        const updated = await EventModel.findOneAndUpdate(
-          { _id: id, status: insp.event.status },
-          {
-            $set: {
-              status: nextStatus,
-              approvalNotes: reason || '',
-              reviewedBy: req.user?.email || null,
-              reviewedAt: new Date(),
-              ...(nextStatus === 'LIVE' ? { previousSnapshot: null, requestedChangesChecklist: [] } : {}),
-            },
+        const bulkUpd = await prisma.event.updateMany({
+          where: { id, status: insp.event.status },
+          data: {
+            status: nextStatus,
+            approvalNotes: reason || '',
+            reviewedBy: req.user?.email || null,
+            reviewedAt: new Date(),
+            ...(nextStatus === 'LIVE'
+              ? {
+                  previousSnapshot: Prisma.DbNull,
+                  requestedChangesChecklist: [] as Prisma.InputJsonValue,
+                }
+              : {}),
           },
-          { new: true }
-        );
-        if (!updated) {
+        });
+        if (bulkUpd.count === 0) {
           results.push({ eventId: id, ok: false, error: 'Concurrent state change' });
+          continue;
+        }
+        const updated = await prisma.event.findUnique({ where: { id } });
+        if (!updated) {
+          results.push({ eventId: id, ok: false, error: 'Not found after update' });
           continue;
         }
 
@@ -518,14 +547,16 @@ router.post(
           reason: reason || null,
         });
 
-        await NotificationModel.create({
-          userPgId: updated.organizerPgId,
-          roleScope: 'ORGANIZER',
-          type: 'SYSTEM',
-          title: `Event ${nextStatus === 'LIVE' ? 'Approved' : 'Rejected'}: ${updated.title}`,
-          message: reason || (nextStatus === 'LIVE' ? 'Your event is now live on Event Ghuru!' : 'See organizer notes.'),
-          actionLabel: 'Open Studio',
-          link: '/organizer/dashboard',
+        await prisma.notification.create({
+          data: {
+            userPgId: updated.organizerPgId,
+            roleScope: 'ORGANIZER',
+            type: 'SYSTEM',
+            title: `Event ${nextStatus === 'LIVE' ? 'Approved' : 'Rejected'}: ${updated.title}`,
+            message: reason || (nextStatus === 'LIVE' ? 'Your event is now live on Event Ghuru!' : 'See organizer notes.'),
+            actionLabel: 'Open Studio',
+            link: '/organizer/dashboard',
+          },
         });
 
         results.push({ eventId: id, ok: true });
@@ -642,7 +673,7 @@ router.post(
         ? requestedChangesChecklist
         : [];
 
-      const updateSet: Record<string, unknown> = {
+      const updateData: Prisma.EventUpdateManyMutationInput = {
         status: nextStatus,
         approvalNotes: finalReason,
         reviewedBy: req.user?.email || null,
@@ -650,51 +681,60 @@ router.post(
         publishAt: parsedPublishAt,
       };
       if (typeof featured === 'boolean') {
-        updateSet.featured = featured;
+        updateData.featured = featured;
       }
       if (actionType === 'REQUEST_CHANGES') {
-        updateSet.requestedChangesChecklist = checklistPayload;
-        updateSet.previousSnapshot = {
+        updateData.requestedChangesChecklist = checklistPayload as Prisma.InputJsonValue;
+        updateData.previousSnapshot = {
           title: existing.title,
-          subtitle: existing.subtitle,
+          subtitle: existing.subtitle ?? null,
           category: existing.category,
           city: existing.city,
           venueName: existing.venueName,
-          address: existing.address,
-          dateDisplay: existing.dateDisplay,
-          minPriceInr: existing.minPriceInr,
-          refundPolicy: existing.refundPolicy,
-          coverImage: existing.coverImage,
-          ticketTiers: existing.ticketTiers,
-        };
+          address: existing.address ?? null,
+          dateDisplay: existing.dateDisplay ?? null,
+          minPriceInr: existing.minPriceInr ?? 0,
+          refundPolicy: existing.refundPolicy ?? null,
+          coverImage: existing.coverImage ?? null,
+          ticketTiers: existing.ticketTiers ?? [],
+        } as Prisma.InputJsonValue;
       } else if (actionType === 'APPROVE') {
-        updateSet.requestedChangesChecklist = [];
-        updateSet.previousSnapshot = null;
+        updateData.requestedChangesChecklist = [] as Prisma.InputJsonValue;
+        updateData.previousSnapshot = Prisma.DbNull;
       }
 
-      const updateOps: Record<string, unknown> = { $set: updateSet };
       if (internalNote && String(internalNote).trim()) {
-        updateOps.$push = {
-          internalNotes: {
+        const existingInternalNotes = asJsonArray<Record<string, unknown>>(
+          (existing as { internalNotes?: unknown }).internalNotes
+        );
+        updateData.internalNotes = [
+          ...existingInternalNotes,
+          {
             authorName: req.user?.name || 'Admin',
             note: String(internalNote).trim(),
-            createdAt: new Date(),
+            createdAt: new Date().toISOString(),
           },
-        };
+        ] as Prisma.InputJsonValue;
       }
 
-      const event = await EventModel.findOneAndUpdate(
-        { _id: eventId, status: existing.status },
-        updateOps,
-        { new: true }
-      );
+      const updResult = await prisma.event.updateMany({
+        where: { id: eventId, status: existing.status },
+        data: updateData,
+      });
 
-      if (!event) {
+      if (updResult.count === 0) {
         res.status(409).json({
           error: 'Event status changed concurrently; please refresh and inspect again',
         });
         return;
       }
+
+      const rawUpdatedEvent = await prisma.event.findUnique({ where: { id: eventId } });
+      if (!rawUpdatedEvent) {
+        res.status(404).json({ error: 'Event not found' });
+        return;
+      }
+      const event = withMongoId(rawUpdatedEvent);
 
       await writeAuditLog({
         req,
@@ -737,21 +777,43 @@ router.post(
           : '';
 
       // Note: internalNote is NEVER included in organizer notification!
-      await NotificationModel.create({
-        userPgId: event.organizerPgId,
-        roleScope: 'ORGANIZER',
-        type: 'SYSTEM',
-        title: notifTitle,
-        message:
-          (finalReason ||
-            (nextStatus === 'LIVE'
-              ? 'Your event is now live on Event Ghuru!'
-              : 'Please review your event submission.')) + checklistSummary,
-        actionLabel: 'Open Studio',
-        link: '/organizer/dashboard',
+      await prisma.notification.create({
+        data: {
+          userPgId: event.organizerPgId,
+          roleScope: 'ORGANIZER',
+          type: 'SYSTEM',
+          title: notifTitle,
+          message:
+            (finalReason ||
+              (nextStatus === 'LIVE'
+                ? 'Your event is now live on Event Ghuru!'
+                : 'Please review your event submission.')) + checklistSummary,
+          actionLabel: 'Open Studio',
+          link: '/organizer/dashboard',
+        },
       });
 
-      res.json({ event, diff: computeEventDiff(existing.previousSnapshot as Record<string, unknown> | null, event) });
+      res.json({
+        event,
+        diff: computeEventDiff(
+          existing.previousSnapshot as Record<string, unknown> | null,
+          {
+            ...event,
+            subtitle: event.subtitle ?? undefined,
+            address: event.address ?? undefined,
+            dateDisplay: event.dateDisplay ?? undefined,
+            refundPolicy: event.refundPolicy ?? undefined,
+            coverImage: event.coverImage ?? undefined,
+            ticketTiers: asJsonArray<{
+              tierId?: string;
+              name: string;
+              priceInr: number;
+              capacity: number;
+              sold?: number;
+            }>(event.ticketTiers),
+          }
+        ),
+      });
     } catch (err) {
       next(err);
     }
@@ -898,27 +960,37 @@ router.post(
         res.status(400).json({ error: 'A moderation reason is required' });
         return;
       }
-      const rev = await ReviewModel.findById(reviewId);
-      if (!rev) {
+      const revExisting = await prisma.review.findUnique({ where: { id: reviewId } });
+      if (!revExisting) {
         res.status(404).json({ error: 'Review not found' });
         return;
       }
       const before = {
-        moderationStatus: rev.moderationStatus,
-        organizerReplyHidden: rev.organizerReplyHidden,
+        moderationStatus: revExisting.moderationStatus,
+        organizerReplyHidden: revExisting.organizerReplyHidden,
       };
-      if (action === 'HIDE') rev.moderationStatus = 'REMOVED';
+      let nextModStatus = revExisting.moderationStatus;
+      let nextReplyHidden = revExisting.organizerReplyHidden;
+      if (action === 'HIDE') nextModStatus = 'REMOVED';
       else if (action === 'RESTORE') {
-        rev.moderationStatus = 'PUBLISHED';
-        rev.organizerReplyHidden = false;
+        nextModStatus = 'PUBLISHED';
+        nextReplyHidden = false;
       } else if (action === 'TOGGLE_REPLY') {
-        rev.organizerReplyHidden =
-          typeof hideOrganizerReply === 'boolean' ? hideOrganizerReply : !rev.organizerReplyHidden;
+        nextReplyHidden =
+          typeof hideOrganizerReply === 'boolean' ? hideOrganizerReply : !revExisting.organizerReplyHidden;
       }
-      rev.moderatedBy = req.user?.name || 'Admin';
-      rev.moderatedAt = new Date();
-      rev.moderationNote = String(reason).trim();
-      await rev.save();
+      const rev = withMongoId(
+        await prisma.review.update({
+          where: { id: reviewId },
+          data: {
+            moderationStatus: nextModStatus,
+            organizerReplyHidden: nextReplyHidden,
+            moderatedBy: req.user?.name || 'Admin',
+            moderatedAt: new Date(),
+            moderationNote: String(reason).trim(),
+          },
+        })
+      );
 
       const ratingStats = await recalculateEventRating(rev.eventId);
 
@@ -951,19 +1023,20 @@ router.post(
     try {
       const reportId = String(req.params.reportId);
       const { status, resolutionNote } = req.body;
-      const existing = await ModerationReportModel.findById(reportId).lean();
-      const report = await ModerationReportModel.findByIdAndUpdate(
-        reportId,
-        {
-          $set: {
-            status: status === 'DISMISSED' ? 'DISMISSED' : 'RESOLVED',
-            resolutionNote: resolutionNote || 'Reviewed by Trust & Safety',
-            resolvedByName: req.user?.name || 'Admin',
-            resolvedAt: new Date(),
-          },
-        },
-        { new: true }
-      );
+      const existing = await prisma.moderationReport.findUnique({ where: { id: reportId } });
+      const report = existing
+        ? withMongoId(
+            await prisma.moderationReport.update({
+              where: { id: reportId },
+              data: {
+                status: status === 'DISMISSED' ? 'DISMISSED' : 'RESOLVED',
+                resolutionNote: resolutionNote || 'Reviewed by Trust & Safety',
+                resolvedByName: req.user?.name || 'Admin',
+                resolvedAt: new Date(),
+              },
+            })
+          )
+        : null;
 
       if (report) {
         await writeAuditLog({
@@ -1680,25 +1753,27 @@ router.post(
         return { updatedDoc, updatedOrg };
       });
 
-      await EventModel.updateMany(
-        { organizerPgId: existingDoc.organizer.userId },
-        { $set: { organizerVerified: result.updatedOrg.kycStatus === 'VERIFIED' } }
-      );
+      await prisma.event.updateMany({
+        where: { organizerPgId: existingDoc.organizer.userId },
+        data: { organizerVerified: result.updatedOrg.kycStatus === 'VERIFIED' },
+      });
 
-      await NotificationModel.create({
-        userPgId: existingDoc.organizer.userId,
-        roleScope: 'ORGANIZER',
-        type: 'SYSTEM',
-        title:
-          nextDocStatus === 'APPROVED'
-            ? `KYC Document Approved: ${existingDoc.label}`
-            : `Action Needed on ${existingDoc.label}`,
-        message:
-          nextDocStatus === 'APPROVED'
-            ? `${existingDoc.label} was approved. Overall KYC status: ${result.updatedOrg.kycStatus}.`
-            : `${existingDoc.label} was marked ${nextDocStatus === 'REUPLOAD_REQUIRED' ? 'for re-upload' : 'rejected'}: ${cleanReason}. Please upload an updated copy in Verification.`,
-        actionLabel: 'Open Verification',
-        link: '/organizer/verification',
+      await prisma.notification.create({
+        data: {
+          userPgId: existingDoc.organizer.userId,
+          roleScope: 'ORGANIZER',
+          type: 'SYSTEM',
+          title:
+            nextDocStatus === 'APPROVED'
+              ? `KYC Document Approved: ${existingDoc.label}`
+              : `Action Needed on ${existingDoc.label}`,
+          message:
+            nextDocStatus === 'APPROVED'
+              ? `${existingDoc.label} was approved. Overall KYC status: ${result.updatedOrg.kycStatus}.`
+              : `${existingDoc.label} was marked ${nextDocStatus === 'REUPLOAD_REQUIRED' ? 'for re-upload' : 'rejected'}: ${cleanReason}. Please upload an updated copy in Verification.`,
+          actionLabel: 'Open Verification',
+          link: '/organizer/verification',
+        },
       });
 
       res.json({
@@ -1764,22 +1839,24 @@ router.patch(
         return updated;
       });
 
-      await EventModel.updateMany(
-        { organizerPgId: organizer.userId },
-        { $set: { organizerVerified: organizer.kycStatus === 'VERIFIED' } }
-      );
+      await prisma.event.updateMany({
+        where: { organizerPgId: organizer.userId },
+        data: { organizerVerified: organizer.kycStatus === 'VERIFIED' },
+      });
 
-      await NotificationModel.create({
-        userPgId: beforeOrg.userId,
-        roleScope: 'ORGANIZER',
-        type: 'SYSTEM',
-        title: `Organizer KYC ${nextStatus === 'VERIFIED' ? 'Verified' : nextStatus === 'REJECTED' ? 'Rejected' : 'Updated'}`,
-        message:
-          nextStatus === 'VERIFIED'
-            ? `Congratulations! ${beforeOrg.brandName} is KYC verified and unlocked for paid events & payouts.`
-            : `Your KYC status changed to ${nextStatus}${kycNotes ? `: ${String(kycNotes).trim()}` : '.'}`,
-        actionLabel: 'View KYC',
-        link: '/organizer/verification',
+      await prisma.notification.create({
+        data: {
+          userPgId: beforeOrg.userId,
+          roleScope: 'ORGANIZER',
+          type: 'SYSTEM',
+          title: `Organizer KYC ${nextStatus === 'VERIFIED' ? 'Verified' : nextStatus === 'REJECTED' ? 'Rejected' : 'Updated'}`,
+          message:
+            nextStatus === 'VERIFIED'
+              ? `Congratulations! ${beforeOrg.brandName} is KYC verified and unlocked for paid events & payouts.`
+              : `Your KYC status changed to ${nextStatus}${kycNotes ? `: ${String(kycNotes).trim()}` : '.'}`,
+          actionLabel: 'View KYC',
+          link: '/organizer/verification',
+        },
       });
 
       res.json({ organizer });
@@ -1884,20 +1961,22 @@ router.patch(
         return org;
       });
 
-      await NotificationModel.create({
-        userPgId: before.userId,
-        roleScope: 'ORGANIZER',
-        type: 'SYSTEM',
-        title:
-          nextStatus === 'SUSPENDED'
-            ? 'Organizer Account Suspended'
-            : 'Organizer Account Reactivated',
-        message:
-          nextStatus === 'SUSPENDED'
-            ? `Your organizer account (${before.brandName}) has been suspended: ${String(reason).trim()}. New ticket sales and payouts are paused; existing confirmed attendee tickets remain valid.`
-            : `Your organizer account (${before.brandName}) is active again.`,
-        actionLabel: 'Dashboard',
-        link: '/organizer/dashboard',
+      await prisma.notification.create({
+        data: {
+          userPgId: before.userId,
+          roleScope: 'ORGANIZER',
+          type: 'SYSTEM',
+          title:
+            nextStatus === 'SUSPENDED'
+              ? 'Organizer Account Suspended'
+              : 'Organizer Account Reactivated',
+          message:
+            nextStatus === 'SUSPENDED'
+              ? `Your organizer account (${before.brandName}) has been suspended: ${String(reason).trim()}. New ticket sales and payouts are paused; existing confirmed attendee tickets remain valid.`
+              : `Your organizer account (${before.brandName}) is active again.`,
+          actionLabel: 'Dashboard',
+          link: '/organizer/dashboard',
+        },
       });
 
       res.json({ organizer: updated });
@@ -1952,14 +2031,16 @@ router.patch(
         return org;
       });
 
-      await NotificationModel.create({
-        userPgId: before.userId,
-        roleScope: 'ORGANIZER',
-        type: 'SYSTEM',
-        title: `Platform Commission Updated (${rate}%)`,
-        message: `Your custom platform commission rate for ${before.brandName} has been set to ${rate}%. Note: ${String(reason).trim()}`,
-        actionLabel: 'View Earnings',
-        link: '/organizer/refunds-payouts',
+      await prisma.notification.create({
+        data: {
+          userPgId: before.userId,
+          roleScope: 'ORGANIZER',
+          type: 'SYSTEM',
+          title: `Platform Commission Updated (${rate}%)`,
+          message: `Your custom platform commission rate for ${before.brandName} has been set to ${rate}%. Note: ${String(reason).trim()}`,
+          actionLabel: 'View Earnings',
+          link: '/organizer/refunds-payouts',
+        },
       });
 
       res.json({ organizer: updated });
@@ -2530,7 +2611,7 @@ router.post(
   async (req, res, next) => {
     try {
       const { kind, name, commissionPercent, convenienceFeePercent, gstPercent } = req.body;
-      const before = await PlatformConfigModel.findOne({ key: 'default' }).lean();
+      const before = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
       if (kind === 'CITY' || kind === 'CATEGORY') {
         const impact = await getCityOrCategoryImpact(kind, String(name || ''));
         res.json({ impact });
@@ -2609,7 +2690,7 @@ router.patch(
         }
       }
 
-      const before = await PlatformConfigModel.findOne({ key: 'default' }).lean();
+      const before = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
       const highImpact =
         touchesHighImpactField &&
         isHighImpactSettingsChange(
@@ -2617,8 +2698,8 @@ router.patch(
           (before as Record<string, unknown> | null) ?? null
         );
 
-      const nextVersion = ((before as { version?: number } | null)?.version ?? 1) + 1;
-      const updateFields: Record<string, unknown> = {
+      const nextVersion = (before?.version ?? 1) + 1;
+      const updateFields: Prisma.PlatformConfigUpdateInput = {
         version: nextVersion,
         ...(commissionPercent !== undefined ? { commissionPercent: Number(commissionPercent) } : {}),
         ...(convenienceFeePercent !== undefined
@@ -2629,33 +2710,88 @@ router.patch(
           ? { highValueRefundThresholdInr: Number(highValueRefundThresholdInr) }
           : {}),
         ...(pricingEffectiveFrom ? { pricingEffectiveFrom: new Date(pricingEffectiveFrom) } : {}),
-        ...(Array.isArray(categoryCommissions) ? { categoryCommissions } : {}),
-        ...(Array.isArray(activeCities) ? { activeCities } : {}),
-        ...(Array.isArray(activeCategories) ? { activeCategories } : {}),
-        ...(Array.isArray(featuredBannerSlots) ? { featuredBannerSlots } : {}),
-        ...(Array.isArray(notificationTemplates) ? { notificationTemplates } : {}),
-        ...(Array.isArray(cmsPages) ? { cmsPages } : {}),
-        ...(announcementBar !== undefined ? { announcementBar } : {}),
-        ...(featureFlags !== undefined ? { featureFlags } : {}),
-        ...(maintenanceMode !== undefined ? { maintenanceMode } : {}),
+        ...(Array.isArray(categoryCommissions)
+          ? { categoryCommissions: categoryCommissions as Prisma.InputJsonValue }
+          : {}),
+        ...(Array.isArray(activeCities)
+          ? { activeCities: activeCities as Prisma.InputJsonValue }
+          : {}),
+        ...(Array.isArray(activeCategories)
+          ? { activeCategories: activeCategories as Prisma.InputJsonValue }
+          : {}),
+        ...(Array.isArray(featuredBannerSlots)
+          ? { featuredBannerSlots: featuredBannerSlots as Prisma.InputJsonValue }
+          : {}),
+        ...(Array.isArray(notificationTemplates)
+          ? { notificationTemplates: notificationTemplates as Prisma.InputJsonValue }
+          : {}),
+        ...(Array.isArray(cmsPages) ? { cmsPages: cmsPages as Prisma.InputJsonValue } : {}),
+        ...(announcementBar !== undefined
+          ? { announcementBar: announcementBar as Prisma.InputJsonValue }
+          : {}),
+        ...(featureFlags !== undefined
+          ? { featureFlags: featureFlags as Prisma.InputJsonValue }
+          : {}),
+        ...(maintenanceMode !== undefined
+          ? { maintenanceMode: maintenanceMode as Prisma.InputJsonValue }
+          : {}),
       };
 
-      const config = await PlatformConfigModel.findOneAndUpdate(
-        { key: 'default' },
-        { $set: updateFields },
-        { new: true, upsert: true }
-      ).lean();
+      const config = await prisma.platformConfig.upsert({
+        where: { key: 'default' },
+        update: updateFields,
+        create: {
+          key: 'default',
+          version: nextVersion,
+          ...(commissionPercent !== undefined ? { commissionPercent: Number(commissionPercent) } : {}),
+          ...(convenienceFeePercent !== undefined
+            ? { convenienceFeePercent: Number(convenienceFeePercent) }
+            : {}),
+          ...(gstPercent !== undefined ? { gstPercent: Number(gstPercent) } : {}),
+          ...(highValueRefundThresholdInr !== undefined
+            ? { highValueRefundThresholdInr: Number(highValueRefundThresholdInr) }
+            : {}),
+          ...(pricingEffectiveFrom ? { pricingEffectiveFrom: new Date(pricingEffectiveFrom) } : {}),
+          ...(Array.isArray(categoryCommissions)
+            ? { categoryCommissions: categoryCommissions as Prisma.InputJsonValue }
+            : {}),
+          ...(Array.isArray(activeCities)
+            ? { activeCities: activeCities as Prisma.InputJsonValue }
+            : {}),
+          ...(Array.isArray(activeCategories)
+            ? { activeCategories: activeCategories as Prisma.InputJsonValue }
+            : {}),
+          ...(Array.isArray(featuredBannerSlots)
+            ? { featuredBannerSlots: featuredBannerSlots as Prisma.InputJsonValue }
+            : {}),
+          ...(Array.isArray(notificationTemplates)
+            ? { notificationTemplates: notificationTemplates as Prisma.InputJsonValue }
+            : {}),
+          ...(Array.isArray(cmsPages) ? { cmsPages: cmsPages as Prisma.InputJsonValue } : {}),
+          ...(announcementBar !== undefined
+            ? { announcementBar: announcementBar as Prisma.InputJsonValue }
+            : {}),
+          ...(featureFlags !== undefined
+            ? { featureFlags: featureFlags as Prisma.InputJsonValue }
+            : {}),
+          ...(maintenanceMode !== undefined
+            ? { maintenanceMode: maintenanceMode as Prisma.InputJsonValue }
+            : {}),
+        },
+      });
 
-      await SettingsVersionModel.create({
-        configKey: 'default',
-        version: nextVersion,
-        snapshotJson: config,
-        changedByEmail: req.user?.email || 'admin',
-        changedByName: req.user?.name || 'Admin',
-        reason: reason ? String(reason).trim() : 'Platform configuration update',
-        summary: Object.keys(req.body)
-          .filter((k) => k !== 'reason')
-          .join(', '),
+      await prisma.settingsVersion.create({
+        data: {
+          configKey: 'default',
+          version: nextVersion,
+          snapshotJson: config as unknown as Prisma.InputJsonValue,
+          changedByEmail: req.user?.email || 'admin',
+          changedByName: req.user?.name || 'Admin',
+          reason: reason ? String(reason).trim() : 'Platform configuration update',
+          summary: Object.keys(req.body)
+            .filter((k) => k !== 'reason')
+            .join(', '),
+        },
       });
 
       await writeAuditLog({
@@ -2689,34 +2825,41 @@ router.post(
         return;
       }
 
-      const targetVer = await SettingsVersionModel.findById(versionId).lean();
+      const targetVer = await prisma.settingsVersion.findUnique({ where: { id: versionId } });
       if (!targetVer || !targetVer.snapshotJson) {
         res.status(404).json({ error: 'Target settings version not found' });
         return;
       }
 
-      const before = await PlatformConfigModel.findOne({ key: 'default' }).lean();
-      const nextVersion = ((before as { version?: number } | null)?.version ?? 1) + 1;
-      const snap = { ...(targetVer.snapshotJson as Record<string, unknown>) };
+      const before = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
+      const nextVersion = (before?.version ?? 1) + 1;
+      const snap = { ...asJsonObject(targetVer.snapshotJson) };
       delete snap._id;
+      delete snap.id;
+      delete snap.key;
       delete snap.createdAt;
       delete snap.updatedAt;
       snap.version = nextVersion;
 
-      const restored = await PlatformConfigModel.findOneAndUpdate(
-        { key: 'default' },
-        { $set: snap },
-        { new: true, upsert: true }
-      ).lean();
+      const restored = await prisma.platformConfig.upsert({
+        where: { key: 'default' },
+        update: snap as Prisma.PlatformConfigUpdateInput,
+        create: {
+          key: 'default',
+          ...(snap as Prisma.PlatformConfigCreateInput),
+        },
+      });
 
-      await SettingsVersionModel.create({
-        configKey: 'default',
-        version: nextVersion,
-        snapshotJson: restored,
-        changedByEmail: req.user?.email || 'admin',
-        changedByName: req.user?.name || 'Admin',
-        reason: `Rollback to v${targetVer.version}: ${String(reason).trim()}`,
-        summary: `Rollback from v${nextVersion - 1} to v${targetVer.version}`,
+      await prisma.settingsVersion.create({
+        data: {
+          configKey: 'default',
+          version: nextVersion,
+          snapshotJson: restored as unknown as Prisma.InputJsonValue,
+          changedByEmail: req.user?.email || 'admin',
+          changedByName: req.user?.name || 'Admin',
+          reason: `Rollback to v${targetVer.version}: ${String(reason).trim()}`,
+          summary: `Rollback from v${nextVersion - 1} to v${targetVer.version}`,
+        },
       });
 
       await writeAuditLog({
@@ -2851,15 +2994,17 @@ router.post(
         res.status(400).json({ error: 'eventId is required' });
         return;
       }
-      const ev = await EventModel.findByIdAndUpdate(
-        String(eventId),
-        { $set: { featured: Boolean(featured) } },
-        { new: true }
-      ).lean();
-      if (!ev) {
+      const existingEv = await prisma.event.findUnique({ where: { id: String(eventId) } });
+      if (!existingEv) {
         res.status(404).json({ error: 'Event not found' });
         return;
       }
+      const ev = withMongoId(
+        await prisma.event.update({
+          where: { id: String(eventId) },
+          data: { featured: Boolean(featured) },
+        })
+      );
       await writeAuditLog({
         req,
         actor: req.user,
@@ -2883,7 +3028,7 @@ router.patch(
   requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD),
   async (_req, res, next) => {
     try {
-      await NotificationModel.updateMany({ roleScope: 'ADMIN', read: false }, { $set: { read: true } });
+      await prisma.notification.updateMany({ where: { roleScope: 'ADMIN', read: false }, data: { read: true } });
       res.json({ ok: true });
     } catch (err) {
       next(err);
@@ -2896,13 +3041,15 @@ router.get('/health/details', requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD
     const [report, history, secCfg] = await Promise.all([
       checkSystemHealth(),
       getHealthHistoryAndIncidents(),
-      PlatformConfigModel.findOne({ key: 'default' }).select('securityConfig').lean().catch(() => null),
+      prisma.platformConfig
+        .findUnique({ where: { key: 'default' }, select: { securityConfig: true } })
+        .catch(() => null),
     ]);
     res.json({
       ...report,
       history: history.snapshots,
       incidents: history.incidents,
-      securityConfig: (secCfg as { securityConfig?: unknown } | null)?.securityConfig ?? null,
+      securityConfig: secCfg?.securityConfig ?? null,
     });
   } catch (err) {
     next(err);
@@ -2921,12 +3068,11 @@ router.patch(
         res.status(400).json({ error: 'An audit reason is required to modify alert thresholds or security rules.' });
         return;
       }
-      const before = await PlatformConfigModel.findOne({ key: 'default' }).select('securityConfig').lean();
-      const currentSec =
-        ((before as { securityConfig?: Record<string, unknown> } | null)?.securityConfig as Record<
-          string,
-          unknown
-        >) || {};
+      const before = await prisma.platformConfig.findUnique({
+        where: { key: 'default' },
+        select: { securityConfig: true },
+      });
+      const currentSec = asJsonObject(before?.securityConfig);
 
       const nextSec = {
         ...currentSec,
@@ -2938,11 +3084,11 @@ router.patch(
           : {}),
       };
 
-      const updated = await PlatformConfigModel.findOneAndUpdate(
-        { key: 'default' },
-        { $set: { securityConfig: nextSec } },
-        { new: true, upsert: true }
-      ).lean();
+      const updated = await prisma.platformConfig.upsert({
+        where: { key: 'default' },
+        update: { securityConfig: nextSec as Prisma.InputJsonValue },
+        create: { key: 'default', securityConfig: nextSec as Prisma.InputJsonValue },
+      });
 
       await writeAuditLog({
         req,
@@ -3817,14 +3963,16 @@ router.post(
         });
         return p;
       });
-      await NotificationModel.create({
-        userPgId: existing.organizer.userId,
-        roleScope: 'ORGANIZER',
-        type: 'PAYOUT',
-        title: `Payout Credited: ₹${existing.amountInr.toLocaleString('en-IN')}`,
-        message: `${existing.payoutRef} settled via UTR ${updated.utr}.`,
-        actionLabel: 'View Statement',
-        link: '/organizer/payouts',
+      await prisma.notification.create({
+        data: {
+          userPgId: existing.organizer.userId,
+          roleScope: 'ORGANIZER',
+          type: 'PAYOUT',
+          title: `Payout Credited: ₹${existing.amountInr.toLocaleString('en-IN')}`,
+          message: `${existing.payoutRef} settled via UTR ${updated.utr}.`,
+          actionLabel: 'View Statement',
+          link: '/organizer/payouts',
+        },
       }).catch(() => {});
       res.json({ payout: updated });
     } catch (err) {
@@ -4084,12 +4232,31 @@ router.get(
   requirePermission(ADMIN_PERMISSIONS.EXPORT_REPORTS),
   async (_req, res, next) => {
     try {
-      const jobs = await ExportJobModel.find({})
-        .select('-fileBase64')
-        .sort({ createdAt: -1 })
-        .limit(40)
-        .lean();
-      res.json({ jobs });
+      const jobs = await prisma.exportJob.findMany({
+        select: {
+          id: true,
+          jobId: true,
+          reportType: true,
+          format: true,
+          filters: true,
+          columns: true,
+          includePii: true,
+          status: true,
+          rowCount: true,
+          fileName: true,
+          mimeType: true,
+          downloadToken: true,
+          expiresAt: true,
+          requestedById: true,
+          requestedByEmail: true,
+          errorMessage: true,
+          createdAt: true,
+          completedAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+      });
+      res.json({ jobs: withMongoIds(jobs) });
     } catch (err) {
       next(err);
     }
@@ -4103,7 +4270,7 @@ router.get(
     try {
       const jobId = String(req.params.jobId);
       const token = typeof req.query.token === 'string' ? req.query.token : '';
-      const job = await ExportJobModel.findOne({ jobId });
+      const job = await prisma.exportJob.findUnique({ where: { jobId } });
       if (!job) {
         res.status(404).json({ error: 'Export job not found' });
         return;
@@ -4146,7 +4313,9 @@ router.get(
   requirePermission(ADMIN_PERMISSIONS.EXPORT_REPORTS),
   async (_req, res, next) => {
     try {
-      const schedules = await ScheduledReportModel.find({}).sort({ createdAt: -1 }).lean();
+      const schedules = withMongoIds(
+        await prisma.scheduledReport.findMany({ orderBy: { createdAt: 'desc' } })
+      );
       res.json({ schedules, emailProvider: getEmailProviderStatus() });
     } catch (err) {
       next(err);
@@ -4182,20 +4351,24 @@ router.post(
         return;
       }
 
-      const sched = await ScheduledReportModel.create({
-        name: String(name).trim(),
-        reportType,
-        format,
-        frequency,
-        hourIst: Math.max(0, Math.min(23, Number(hourIst) || 8)),
-        recipients: cleanEmails,
-        filters,
-        columns,
-        enabled: true,
-        nextRunAt: computeNextRunAt(frequency, Number(hourIst) || 8),
-        createdById: req.user!.id,
-        createdByEmail: req.user!.email,
-      });
+      const sched = withMongoId(
+        await prisma.scheduledReport.create({
+          data: {
+            name: String(name).trim(),
+            reportType,
+            format,
+            frequency,
+            hourIst: Math.max(0, Math.min(23, Number(hourIst) || 8)),
+            recipients: cleanEmails,
+            filters: filters as Prisma.InputJsonValue,
+            columns,
+            enabled: true,
+            nextRunAt: computeNextRunAt(frequency, Number(hourIst) || 8),
+            createdById: req.user!.id,
+            createdByEmail: req.user!.email,
+          },
+        })
+      );
 
       await writeAuditLog({
         req,
@@ -4219,13 +4392,17 @@ router.patch(
   requirePermission(ADMIN_PERMISSIONS.EXPORT_REPORTS),
   async (req: AuthRequest, res, next) => {
     try {
-      const sched = await ScheduledReportModel.findById(String(req.params.id));
-      if (!sched) {
+      const existingSched = await prisma.scheduledReport.findUnique({ where: { id: String(req.params.id) } });
+      if (!existingSched) {
         res.status(404).json({ error: 'Scheduled report not found' });
         return;
       }
-      sched.enabled = !sched.enabled;
-      await sched.save();
+      const sched = withMongoId(
+        await prisma.scheduledReport.update({
+          where: { id: existingSched.id },
+          data: { enabled: !existingSched.enabled },
+        })
+      );
       await writeAuditLog({
         req,
         actor: req.user,
@@ -4269,11 +4446,12 @@ router.delete(
   requirePermission(ADMIN_PERMISSIONS.EXPORT_REPORTS),
   async (req: AuthRequest, res, next) => {
     try {
-      const removed = await ScheduledReportModel.findByIdAndDelete(String(req.params.id));
-      if (!removed) {
+      const existing = await prisma.scheduledReport.findUnique({ where: { id: String(req.params.id) } });
+      if (!existing) {
         res.status(404).json({ error: 'Scheduled report not found' });
         return;
       }
+      const removed = await prisma.scheduledReport.delete({ where: { id: existing.id } });
       await writeAuditLog({
         req,
         actor: req.user,
@@ -4293,13 +4471,16 @@ router.delete(
 router.get('/saved-views', requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD), async (req: AuthRequest, res, next) => {
   try {
     const moduleName = typeof req.query.module === 'string' ? req.query.module : undefined;
-    const views = await SavedViewModel.find({
-      ...(moduleName ? { module: moduleName } : {}),
-      $or: [{ createdById: req.user!.id }, { isShared: true }],
-    })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+    const views = withMongoIds(
+      await prisma.savedView.findMany({
+        where: {
+          ...(moduleName ? { module: moduleName } : {}),
+          OR: [{ createdById: req.user!.id }, { isShared: true }],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      })
+    );
     res.json({ views });
   } catch (err) {
     next(err);
@@ -4319,15 +4500,19 @@ router.post('/saved-views', requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD),
       res.status(400).json({ error: 'module and name are required to save a view' });
       return;
     }
-    const view = await SavedViewModel.create({
-      module: String(module).trim(),
-      name: String(name).trim(),
-      filters,
-      columns,
-      isShared: Boolean(isShared),
-      createdById: req.user!.id,
-      createdByEmail: req.user!.email,
-    });
+    const view = withMongoId(
+      await prisma.savedView.create({
+        data: {
+          module: String(module).trim(),
+          name: String(name).trim(),
+          filters: filters as Prisma.InputJsonValue,
+          columns,
+          isShared: Boolean(isShared),
+          createdById: req.user!.id,
+          createdByEmail: req.user!.email,
+        },
+      })
+    );
     await writeAuditLog({
       req,
       actor: req.user,
@@ -4345,7 +4530,7 @@ router.post('/saved-views', requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD),
 
 router.delete('/saved-views/:id', requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD), async (req: AuthRequest, res, next) => {
   try {
-    const existing = await SavedViewModel.findById(String(req.params.id));
+    const existing = await prisma.savedView.findUnique({ where: { id: String(req.params.id) } });
     if (!existing) {
       res.status(404).json({ error: 'Saved view not found' });
       return;
@@ -4354,7 +4539,7 @@ router.delete('/saved-views/:id', requirePermission(ADMIN_PERMISSIONS.VIEW_DASHB
       res.status(403).json({ error: 'Only the view creator or Super Admin can delete a saved view' });
       return;
     }
-    await SavedViewModel.findByIdAndDelete(String(req.params.id));
+    await prisma.savedView.delete({ where: { id: existing.id } });
     res.json({ ok: true });
   } catch (err) {
     next(err);

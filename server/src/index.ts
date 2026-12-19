@@ -3,8 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env.js';
-import { connectMongo, getLastMongoError } from './config/mongo.js';
-import { prisma } from './config/postgres.js';
+import { getLastPgError, prisma } from './config/postgres.js';
 import { errorHandler } from './middleware/error.js';
 import { checkSystemHealth } from './services/healthService.js';
 import authRoutes from './routes/auth.js';
@@ -45,7 +44,11 @@ function buildCorsOptions(): cors.CorsOptions {
         callback(null, true);
         return;
       }
-      if (process.env.VERCEL === '1' && clientUrlUnsetOrLocal && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin)) {
+      if (
+        process.env.VERCEL === '1' &&
+        clientUrlUnsetOrLocal &&
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(cleanOrigin)
+      ) {
         callback(null, true);
         return;
       }
@@ -77,49 +80,26 @@ export function createApp() {
   );
   app.use(morgan('dev'));
 
-  if (process.env.VERCEL) {
-    app.use(async (req, _res, next) => {
-      if (req.path === '/' || req.path === '/api') {
-        next();
-        return;
-      }
-      try {
-        await connectMongo();
-      } catch {
-        // Let individual route handlers / health checks return structured 503/500 JSON instead of crashing the lambda
-      }
-      next();
-    });
-  }
-
   app.get(['/', '/api'], (_req, res) => {
     res.json({
       service: 'event-ghuru-api',
+      database: 'neon-postgresql',
       status: 'running',
       healthEndpoint: '/api/health',
     });
   });
 
   app.get('/api/health', async (_req, res) => {
-    if (process.env.NODE_ENV !== 'test') {
-      try {
-        await connectMongo();
-      } catch {
-        // Handled cleanly inside checkSystemHealth()
-      }
-    }
     const report = await checkSystemHealth();
     const pg = report.services.find((s) => s.key === 'postgres');
-    const mongo = report.services.find((s) => s.key === 'mongodb');
     res.status(report.overall === 'HEALTHY' ? 200 : 503).json({
       status: report.overall === 'HEALTHY' ? 'ok' : 'degraded',
       service: 'event-ghuru-api',
+      database: 'neon-postgresql',
       postgres: pg?.status.toLowerCase() ?? 'disconnected',
-      mongodb: mongo?.status.toLowerCase() ?? 'disconnected',
-      mongoDetail: mongo?.status !== 'CONNECTED' ? getLastMongoError() || mongo?.detail : undefined,
+      postgresDetail: pg?.status !== 'CONNECTED' ? getLastPgError() || pg?.detail : undefined,
       envConfigured: {
         databaseUrl: Boolean(process.env.DATABASE_URL),
-        mongoUri: Boolean(process.env.MONGODB_URI),
         jwtSecret: Boolean(process.env.JWT_SECRET),
         clientUrl: Boolean(process.env.CLIENT_URL),
       },
@@ -144,7 +124,6 @@ const app = createApp();
 export default app;
 
 async function start() {
-  await connectMongo();
   await prisma.$connect();
   startScheduledReportsRunner();
   app.listen(env.port, () => {

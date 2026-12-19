@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
 import { env } from '../config/env.js';
 import { prisma } from '../config/postgres.js';
-import { EventModel } from '../models/mongo/Event.js';
-import { ModerationReportModel } from '../models/mongo/ModerationReport.js';
 import { maskBankLast4, maskEmail, maskGstin, maskPan, maskPhone } from '../utils/privacy.js';
+import { withMongoIds } from '../utils/prismaCompat.js';
 
 export interface OrganizerListFilters {
   q?: string;
@@ -180,7 +179,9 @@ export async function queryAdminOrganizers(filters: OrganizerListFilters) {
       },
       orderBy: filters.sort === 'newest' ? { createdAt: 'desc' } : { submittedAt: 'asc' },
     }),
-    EventModel.find({}).select('organizerPgId status ratingAvg ratingCount').lean(),
+    prisma.event.findMany({
+      select: { organizerPgId: true, status: true, ratingAvg: true, ratingCount: true },
+    }),
     prisma.booking.groupBy({
       by: ['organizerPgId'],
       where: { status: { in: ['CONFIRMED', 'REFUNDED'] }, organizerPgId: { not: null } },
@@ -289,7 +290,12 @@ export async function getOrganizer360(orgId: string, adminUserId: string) {
   if (!org) return null;
 
   const [events, bookings, refunds, openReports] = await Promise.all([
-    EventModel.find({ organizerPgId: org.userId }).sort({ createdAt: -1 }).lean(),
+    prisma.event
+      .findMany({
+        where: { organizerPgId: org.userId },
+        orderBy: { createdAt: 'desc' },
+      })
+      .then(withMongoIds),
     prisma.booking.findMany({
       where: { organizerPgId: org.userId },
       select: { id: true, totalInr: true, commissionInr: true, status: true, createdAt: true },
@@ -299,11 +305,12 @@ export async function getOrganizer360(orgId: string, adminUserId: string) {
       include: { booking: { select: { bookingCode: true, eventTitle: true } } },
       orderBy: { requestedAt: 'desc' },
     }),
-    ModerationReportModel.find({
-      $or: [{ organizerName: org.brandName }, { targetId: { $in: [] } }],
-    })
-      .sort({ createdAt: -1 })
-      .lean(),
+    prisma.moderationReport
+      .findMany({
+        where: { organizerName: org.brandName },
+        orderBy: { createdAt: 'desc' },
+      })
+      .then(withMongoIds),
   ]);
 
   const rated = events.filter((e) => (e.ratingCount || 0) > 0);
