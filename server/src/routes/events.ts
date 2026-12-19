@@ -98,7 +98,10 @@ router.get('/', async (req, res, next) => {
       filter.trending = true;
     }
     if (q) {
-      const regex = new RegExp(String(q).trim(), 'i');
+      const escaped = String(q)
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
       filter.$or = [
         { title: regex },
         { subtitle: regex },

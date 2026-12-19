@@ -474,3 +474,38 @@ test('Vercel Connectivity QA: root/api status endpoints, env flags, and CORS pre
     else process.env.CLIENT_URL = prevClient;
   }
 });
+
+test('Vercel api/index.mjs rewrite handler routes /api/events/meta, /api/auth/login, and /api/events?city=Chennai&sort=popular without 404', async () => {
+  const mod = await import('../../api/index.mjs');
+  const handler = mod.default;
+  const gwServer = http.createServer((req, res) => handler(req, res));
+  await new Promise((r) => gwServer.listen(0, '127.0.0.1', r));
+  const gwPort = gwServer.address().port;
+  const gwUrl = `http://127.0.0.1:${gwPort}`;
+
+  try {
+    // 1. Bare /api/index -> /api -> 200
+    const rApi = await fetch(`${gwUrl}/api/index`);
+    assert.equal(rApi.status, 200);
+
+    // 2. POST /api/index?__path=auth/login with empty body hits auth validation (400), NOT 404!
+    const rLogin = await fetch(`${gwUrl}/api/index?__path=auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rLogin.status, 400);
+    const loginErr = await rLogin.json();
+    assert.match(loginErr.error, /Email and password are required/i);
+
+    // 3. GET /api/index?__path=events/meta reaches Express eventRoutes /meta handler (not 404; 503 when local Mongo offline)
+    const rMeta = await fetch(`${gwUrl}/api/index?__path=events/meta`);
+    assert.notEqual(rMeta.status, 404);
+
+    // 4. GET /api/index?__path=events&city=Chennai&sort=popular preserves query params and reaches eventRoutes / (not 404)
+    const rEvents = await fetch(`${gwUrl}/api/index?__path=events&city=Chennai&sort=popular`);
+    assert.notEqual(rEvents.status, 404);
+  } finally {
+    await new Promise((r) => gwServer.close(r));
+  }
+});

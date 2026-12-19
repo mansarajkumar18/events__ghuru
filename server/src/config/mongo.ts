@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import { env } from './env.js';
 
+mongoose.set('bufferTimeoutMS', 3500);
+
 let connectingPromise: Promise<typeof mongoose> | null = null;
 
 export async function connectMongo() {
@@ -9,8 +11,8 @@ export async function connectMongo() {
     connectingPromise = mongoose
       .connect(env.mongoUri, {
         maxPoolSize: 10,
-        serverSelectionTimeoutMS: 4000,
-        connectTimeoutMS: 4000,
+        serverSelectionTimeoutMS: 3500,
+        connectTimeoutMS: 3500,
       })
       .finally(() => {
         connectingPromise = null;
