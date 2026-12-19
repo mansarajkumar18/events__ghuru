@@ -17,8 +17,8 @@ interface ScanResult {
 }
 
 export function QrScannerPage() {
-  const [code, setCode] = useState('EG-84920A-T1');
-  const [gateName, setGateName] = useState('Gate 2 — Gold Zone');
+  const [code, setCode] = useState('');
+  const [gateName, setGateName] = useState('Main Entry Gate');
   const [result, setResult] = useState<ScanResult | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -47,7 +47,7 @@ export function QrScannerPage() {
       <div>
         <h1 className="font-headline text-headline-lg text-main-text">Gate QR Scanner</h1>
         <p className="font-body text-body-md text-muted-text">
-          Verify QR payloads &amp; ticket codes against the PostgreSQL Ticket Registry in real time.
+          Verify attendee QR payloads and ticket codes in real time at venue entry.
         </p>
       </div>
 
@@ -81,27 +81,10 @@ export function QrScannerPage() {
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="EG-84920A-T1"
+              placeholder="Scan QR or enter ticket code"
               className="h-[48px] px-sm rounded-md border border-border-line font-price"
             />
           </label>
-
-          <div className="flex flex-wrap gap-xs">
-            <button
-              type="button"
-              onClick={() => setCode('EG-84920A-T1')}
-              className="px-sm py-micro rounded-full bg-purple-light text-electric-purple font-label text-label-sm"
-            >
-              Valid Sample: EG-84920A-T1
-            </button>
-            <button
-              type="button"
-              onClick={() => setCode('EG-71042C-T1')}
-              className="px-sm py-micro rounded-full bg-warning/15 text-main-text font-label text-label-sm"
-            >
-              Already Scanned Sample: EG-71042C-T1
-            </button>
-          </div>
 
           <button
             type="submit"

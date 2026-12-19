@@ -122,6 +122,18 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
       res.status(404).json({ error: 'Event not found' });
       return;
     }
+    if (event.status !== 'LIVE') {
+      res.status(400).json({ error: 'This event is not currently open for ticket bookings.' });
+      return;
+    }
+    if (event.startAt && new Date(event.startAt) <= new Date()) {
+      res.status(400).json({ error: 'This event has already started or ended and cannot be booked.' });
+      return;
+    }
+    if (event.availabilityStatus === 'SOLD_OUT') {
+      res.status(409).json({ error: 'This event is sold out.' });
+      return;
+    }
 
     if (event.organizerPgId) {
       const orgProfile = await prisma.organizerProfile.findUnique({
@@ -155,13 +167,26 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
         });
       }
     } else if (selectedItems.length > 0) {
+      const dbTiers = asJsonArray<{ tierId?: string; name?: string; capacity?: number; sold?: number; priceInr?: number }>(
+        event.ticketTiers
+      );
       for (const item of selectedItems) {
         const qty = Math.max(1, Number(item.quantity) || 1);
+        const matchedTier = dbTiers.find((t) => t.tierId === item.tierId);
+        if (matchedTier) {
+          const left = Math.max(0, (Number(matchedTier.capacity) || 0) - (Number(matchedTier.sold) || 0));
+          if (qty > left) {
+            res.status(409).json({
+              error: `Only ${left} pass(es) remaining for ${matchedTier.name || item.tierName}.`,
+            });
+            return;
+          }
+        }
         for (let i = 0; i < qty; i++) {
           ticketSpecs.push({
-            tierName: item.tierName,
+            tierName: matchedTier?.name || item.tierName,
             seatLabel: null,
-            priceInr: Number(item.priceInr) || event.minPriceInr,
+            priceInr: Number(matchedTier?.priceInr ?? item.priceInr) || event.minPriceInr,
           });
         }
       }

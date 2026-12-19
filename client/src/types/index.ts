@@ -77,9 +77,13 @@ export interface EventDoc {
   galleryImages: string[];
   dateBadge: string;
   dateDisplay: string;
+  startAt?: string | null;
   timeBucket: string;
   availabilityStatus: 'AVAILABLE' | 'FAST_FILLING' | 'ALMOST_SOLD_OUT' | 'SOLD_OUT';
   status: 'DRAFT' | 'PENDING_APPROVAL' | 'LIVE' | 'REJECTED' | 'FLAGGED';
+  isEnded?: boolean;
+  isSoldOut?: boolean;
+  remainingCapacity?: number;
   featured: boolean;
   trending: boolean;
   reasonTag: string;

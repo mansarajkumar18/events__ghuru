@@ -67,7 +67,7 @@ export function MyBookingsPage() {
       <div>
         <h1 className="font-headline text-headline-lg text-main-text">My Bookings</h1>
         <p className="font-body text-body-md text-muted-text">
-          Instant QR tickets &amp; order history synced with PostgreSQL
+          Instant QR tickets, order receipts &amp; cancellation status
         </p>
       </div>
 

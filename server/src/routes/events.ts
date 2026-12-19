@@ -6,25 +6,63 @@ import { asJsonArray, asJsonObject, withMongoId, withMongoIds } from '../utils/p
 
 const router = Router();
 
+function computeRemainingCapacity(ticketTiers: unknown): number {
+  const tiers = asJsonArray<{ capacity?: number; sold?: number }>(ticketTiers);
+  return tiers.reduce((sum, t) => sum + Math.max(0, (Number(t.capacity) || 0) - (Number(t.sold) || 0)), 0);
+}
+
 router.get('/meta', async (req, res, next) => {
   try {
-    const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
     const now = new Date();
+    const [config, liveEvents] = await Promise.all([
+      prisma.platformConfig.findUnique({ where: { key: 'default' } }),
+      prisma.event.findMany({
+        where: {
+          status: 'LIVE',
+          OR: [{ startAt: null }, { startAt: { gt: now } }],
+        },
+        select: { city: true, category: true },
+      }),
+    ]);
+
+    const cityCountMap = new Map<string, number>();
+    const categoryCountMap = new Map<string, number>();
+    for (const ev of liveEvents) {
+      cityCountMap.set(ev.city, (cityCountMap.get(ev.city) || 0) + 1);
+      categoryCountMap.set(ev.category, (categoryCountMap.get(ev.category) || 0) + 1);
+    }
+
     const filterCity = typeof req.query.city === 'string' ? req.query.city : undefined;
     const filterCategory = typeof req.query.category === 'string' ? req.query.category : undefined;
     const filterAudience = typeof req.query.audience === 'string' ? req.query.audience : undefined;
 
-    const cities = asJsonArray<{ launchState?: string; active?: boolean; displayOrder?: number }>(
-      config?.activeCities
-    )
+    const cities = asJsonArray<{
+      name?: string;
+      launchState?: string;
+      active?: boolean;
+      displayOrder?: number;
+      eventCount?: number;
+    }>(config?.activeCities)
       .filter((c) => c.launchState !== 'HIDDEN' && c.active !== false)
-      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
+      .map((c) => ({
+        ...c,
+        eventCount: c.name ? cityCountMap.get(c.name) ?? 0 : 0,
+      }));
 
-    const categories = asJsonArray<{ launchState?: string; active?: boolean; displayOrder?: number }>(
-      config?.activeCategories
-    )
+    const categories = asJsonArray<{
+      name?: string;
+      launchState?: string;
+      active?: boolean;
+      displayOrder?: number;
+      count?: number;
+    }>(config?.activeCategories)
       .filter((c) => c.launchState !== 'HIDDEN' && c.active !== false)
-      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
+      .map((c) => ({
+        ...c,
+        count: c.name ? categoryCountMap.get(c.name) ?? 0 : 0,
+      }));
 
     const featuredBanners = asJsonArray<{
       active?: boolean | null;
@@ -60,6 +98,7 @@ router.get('/meta', async (req, res, next) => {
     res.json({
       cities,
       categories,
+      totalLiveEvents: liveEvents.length,
       featuredBanners,
       announcementBar: announcementActive ? announcementBar : null,
       featureFlags: config?.featureFlags ?? null,
@@ -86,11 +125,16 @@ router.get('/', async (req, res, next) => {
       freeOnly,
       featured,
       trending,
+      includeEnded,
       sort = 'popular',
       limit = '50',
     } = req.query;
 
+    const now = new Date();
     const where: Prisma.EventWhereInput = { status: 'LIVE' };
+    if (includeEnded !== 'true') {
+      where.OR = [{ startAt: null }, { startAt: { gt: now } }];
+    }
 
     if (city && city !== 'All') {
       where.city = String(city);
@@ -117,15 +161,18 @@ router.get('/', async (req, res, next) => {
     }
     if (q && String(q).trim()) {
       const term = String(q).trim();
-      where.OR = [
-        { title: { contains: term, mode: 'insensitive' } },
-        { subtitle: { contains: term, mode: 'insensitive' } },
-        { category: { contains: term, mode: 'insensitive' } },
-        { venueName: { contains: term, mode: 'insensitive' } },
-        { neighborhood: { contains: term, mode: 'insensitive' } },
-        { city: { contains: term, mode: 'insensitive' } },
-        { organizerName: { contains: term, mode: 'insensitive' } },
-      ];
+      const searchFilter: Prisma.EventWhereInput = {
+        OR: [
+          { title: { contains: term, mode: 'insensitive' } },
+          { subtitle: { contains: term, mode: 'insensitive' } },
+          { category: { contains: term, mode: 'insensitive' } },
+          { venueName: { contains: term, mode: 'insensitive' } },
+          { neighborhood: { contains: term, mode: 'insensitive' } },
+          { city: { contains: term, mode: 'insensitive' } },
+          { organizerName: { contains: term, mode: 'insensitive' } },
+        ],
+      };
+      where.AND = [searchFilter];
     }
 
     let orderBy: Prisma.EventOrderByWithRelationInput = { ratingCount: 'desc' };
@@ -139,7 +186,35 @@ router.get('/', async (req, res, next) => {
       orderBy,
       take: Math.min(Number(limit) || 50, 100),
     });
-    const events = withMongoIds(rawEvents);
+
+    const eventIds = rawEvents.map((e) => e.id);
+    const reviewAggs =
+      eventIds.length > 0
+        ? await prisma.review.groupBy({
+            by: ['eventId'],
+            where: { eventId: { in: eventIds }, moderationStatus: 'PUBLISHED' },
+            _count: { _all: true },
+            _avg: { rating: true },
+          })
+        : [];
+    const revStatsByEvent = new Map(reviewAggs.map((r) => [r.eventId, r]));
+
+    const events = withMongoIds(rawEvents).map((ev) => {
+      const stat = revStatsByEvent.get(ev.id);
+      const realCount = stat?._count._all ?? 0;
+      const realAvg = stat?._avg.rating ? Number(stat._avg.rating.toFixed(1)) : 0;
+      const remainingCapacity = computeRemainingCapacity(ev.ticketTiers);
+      const isEnded = Boolean(ev.startAt && new Date(ev.startAt) <= now);
+      const isSoldOut = ev.availabilityStatus === 'SOLD_OUT' || remainingCapacity <= 0;
+      return {
+        ...ev,
+        ratingCount: realCount,
+        ratingAvg: realAvg,
+        remainingCapacity,
+        isEnded,
+        isSoldOut,
+      };
+    });
 
     const ua = req.header('user-agent') || '';
     const device = /mobile|android|iphone/i.test(ua)
@@ -229,6 +304,7 @@ router.get('/:idOrSlug', async (req, res, next) => {
     }
     const event = withMongoId(rawEvent);
 
+    const now = new Date();
     const rawReviews = await prisma.review.findMany({
       where: { eventId: rawEvent.id, moderationStatus: 'PUBLISHED' },
       orderBy: { createdAt: 'desc' },
@@ -239,6 +315,24 @@ router.get('/:idOrSlug', async (req, res, next) => {
       ...r,
       organizerReply: r.organizerReplyHidden ? undefined : r.organizerReply,
     }));
+
+    const realRatingCount = reviews.length;
+    const realRatingAvg =
+      realRatingCount > 0
+        ? Number((reviews.reduce((s, r) => s + r.rating, 0) / realRatingCount).toFixed(1))
+        : 0;
+    const remainingCapacity = computeRemainingCapacity(rawEvent.ticketTiers);
+    const isEnded = Boolean(rawEvent.startAt && new Date(rawEvent.startAt) <= now);
+    const isSoldOut = rawEvent.availabilityStatus === 'SOLD_OUT' || remainingCapacity <= 0;
+
+    const eventWithRealMetrics = {
+      ...event,
+      ratingCount: realRatingCount,
+      ratingAvg: realRatingAvg,
+      remainingCapacity,
+      isEnded,
+      isSoldOut,
+    };
 
     const ua = req.header('user-agent') || '';
     const device = /mobile|android|iphone/i.test(ua)
@@ -262,7 +356,7 @@ router.get('/:idOrSlug', async (req, res, next) => {
       })
       .catch(() => {});
 
-    res.json({ event, reviews });
+    res.json({ event: eventWithRealMetrics, reviews });
   } catch (err) {
     next(err);
   }
@@ -296,6 +390,23 @@ router.post('/:id/seats/hold', async (req, res, next) => {
     const { sessionId, seatIds, holdToken } = req.body;
     if (!sessionId || !Array.isArray(seatIds) || seatIds.length === 0) {
       res.status(400).json({ error: 'sessionId and seatIds are required' });
+      return;
+    }
+
+    const ev = await prisma.event.findUnique({
+      where: { id },
+      select: { status: true, startAt: true, availabilityStatus: true },
+    });
+    if (!ev || ev.status !== 'LIVE') {
+      res.status(400).json({ error: 'Event is not currently open for booking' });
+      return;
+    }
+    if (ev.startAt && new Date(ev.startAt) <= new Date()) {
+      res.status(400).json({ error: 'This event has ended and seats can no longer be held' });
+      return;
+    }
+    if (ev.availabilityStatus === 'SOLD_OUT') {
+      res.status(409).json({ error: 'This event is sold out' });
       return;
     }
 

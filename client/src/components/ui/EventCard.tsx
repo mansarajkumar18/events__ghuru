@@ -9,17 +9,23 @@ interface EventCardProps {
 }
 
 export function EventCard({ event, wishlisted, onToggleWishlist }: EventCardProps) {
+  const isEnded = Boolean(event.isEnded || (event.startAt && new Date(event.startAt) <= new Date()));
+  const isSoldOut = Boolean(event.isSoldOut || event.availabilityStatus === 'SOLD_OUT');
   const statusMap = {
     AVAILABLE: { label: 'Available', dot: 'bg-success', bg: 'bg-success/15' },
     FAST_FILLING: { label: 'Fast Filling', dot: 'bg-warning', bg: 'bg-warning/15' },
     ALMOST_SOLD_OUT: { label: 'Almost Sold Out', dot: 'bg-error', bg: 'bg-error/15' },
     SOLD_OUT: { label: 'Sold Out', dot: 'bg-error', bg: 'bg-error/15' },
   };
-  const st = statusMap[event.availabilityStatus] || statusMap.AVAILABLE;
+  const st = isEnded
+    ? { label: 'Ended', dot: 'bg-muted-text', bg: 'bg-border-line/70' }
+    : isSoldOut
+      ? statusMap.SOLD_OUT
+      : statusMap[event.availabilityStatus] || statusMap.AVAILABLE;
 
   return (
     <article className="group bg-card-surface border border-border-line rounded-lg overflow-hidden shadow-[0_8px_30px_rgba(11,16,38,0.06)] hover:-translate-y-0.5 hover:border-electric-purple/30 transition-all duration-150 flex flex-col">
-      <div className="relative aspect-[16/10] w-full overflow-hidden">
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-navy-surface">
         <Link to={`/events/${event.slug}`} className="block w-full h-full">
           <img
             src={event.coverImage}
@@ -42,6 +48,7 @@ export function EventCard({ event, wishlisted, onToggleWishlist }: EventCardProp
               className={`material-symbols-outlined text-[20px] ${
                 wishlisted ? 'text-error' : 'text-main-text'
               }`}
+              aria-hidden="true"
             >
               {wishlisted ? 'favorite' : 'favorite_border'}
             </span>
@@ -53,11 +60,6 @@ export function EventCard({ event, wishlisted, onToggleWishlist }: EventCardProp
       </div>
 
       <div className="p-md flex flex-col flex-1 gap-xs">
-        {event.reasonTag && (
-          <span className="px-xs py-micro rounded-full bg-purple-light text-electric-purple font-label text-label-sm w-fit">
-            {event.reasonTag}
-          </span>
-        )}
         <div className="flex items-center justify-between gap-xs">
           <span
             className={`inline-flex items-center gap-micro px-xs py-micro rounded-full ${st.bg} text-main-text font-label text-label-sm uppercase`}
@@ -65,12 +67,14 @@ export function EventCard({ event, wishlisted, onToggleWishlist }: EventCardProp
             <span className={`w-2 h-2 rounded-full ${st.dot}`} aria-hidden="true" />
             {st.label}
           </span>
-          <span className="inline-flex items-center gap-micro font-label text-label-sm text-main-text tabular-nums">
-            <span className="material-symbols-outlined text-[16px] text-warning" aria-hidden="true">
-              star
+          {event.ratingCount > 0 && (
+            <span className="inline-flex items-center gap-micro font-label text-label-sm text-main-text tabular-nums">
+              <span className="material-symbols-outlined text-[16px] text-warning" aria-hidden="true">
+                star
+              </span>
+              {event.ratingAvg.toFixed(1)} ({event.ratingCount.toLocaleString('en-IN')})
             </span>
-            {event.ratingAvg.toFixed(1)} ({event.ratingCount.toLocaleString('en-IN')})
-          </span>
+          )}
         </div>
 
         <Link to={`/events/${event.slug}`}>
@@ -81,19 +85,41 @@ export function EventCard({ event, wishlisted, onToggleWishlist }: EventCardProp
 
         <p className="font-body text-body-md text-muted-text tabular-nums">{event.dateDisplay}</p>
         <p className="font-body text-body-md text-muted-text truncate">
-          {event.venueName}, {event.city} • {event.distanceKm} km
+          {event.venueName}, {event.city}
         </p>
 
         <div className="mt-auto pt-sm border-t border-border-line flex items-center justify-between gap-sm">
           <span className="font-price text-price-lg text-main-text tabular-nums">
-            {event.minPriceInr === 0 ? 'Free' : `From ${formatInr(event.minPriceInr)}`}
+            {isEnded
+              ? 'Event Ended'
+              : isSoldOut
+                ? 'Sold Out'
+                : event.minPriceInr === 0
+                  ? 'Free'
+                  : `From ${formatInr(event.minPriceInr)}`}
           </span>
-          <Link
-            to={`/events/${event.slug}`}
-            className="min-h-[48px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-lg inline-flex items-center justify-center hover:bg-navy-surface transition"
-          >
-            Book
-          </Link>
+          {isEnded ? (
+            <Link
+              to={`/events/${event.slug}`}
+              className="min-h-[44px] px-md rounded-md bg-page-bg border border-border-line text-muted-text font-label text-label-lg inline-flex items-center justify-center"
+            >
+              Ended
+            </Link>
+          ) : isSoldOut ? (
+            <Link
+              to={`/events/${event.slug}`}
+              className="min-h-[44px] px-md rounded-md bg-error/15 text-error font-label text-label-lg inline-flex items-center justify-center"
+            >
+              Sold Out
+            </Link>
+          ) : (
+            <Link
+              to={`/events/${event.slug}`}
+              className="min-h-[44px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-lg inline-flex items-center justify-center hover:bg-navy-surface transition"
+            >
+              Book
+            </Link>
+          )}
         </div>
       </div>
     </article>

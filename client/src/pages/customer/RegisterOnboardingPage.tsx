@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { CITIES } from '../../context/CityContext';
@@ -10,6 +10,10 @@ const INTERESTS = ['Concerts', 'Comedy', 'Food Festivals', 'Sports', 'Workshops'
 export function RegisterOnboardingPage() {
   const { loginWithToken } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const targetRole = params.get('role') === 'ORGANIZER' ? 'ORGANIZER' : 'USER';
+  const rawReturnTo = params.get('returnTo') || '';
+  const safeReturnTo = rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//') ? rawReturnTo : '';
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -33,10 +37,12 @@ export function RegisterOnboardingPage() {
     try {
       const res = await apiFetch<{ token: string; user: User }>('/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ name, email, phone, password, city, interests }),
+        body: JSON.stringify({ name, email, phone, password, city, interests, role: targetRole }),
       });
       loginWithToken(res.token, res.user);
-      navigate('/');
+      if (safeReturnTo) navigate(safeReturnTo, { replace: true });
+      else if (res.user.role === 'ORGANIZER') navigate('/organizer/kyc', { replace: true });
+      else navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed');
     } finally {
@@ -49,10 +55,14 @@ export function RegisterOnboardingPage() {
       <div className="bg-card-surface border border-border-line rounded-xl p-xl shadow-sm flex flex-col gap-md">
         <div>
           <span className="px-sm py-micro rounded-full bg-purple-light text-electric-purple font-label text-label-sm uppercase">
-            Earn 100 Ghuru Coins on Signup
+            {targetRole === 'ORGANIZER'
+              ? 'Organizer Account Onboarding'
+              : 'Earn 100 Ghuru Coins on Signup'}
           </span>
           <h1 className="font-headline text-headline-lg text-main-text mt-xs">
-            Create Your Event Ghuru Profile
+            {targetRole === 'ORGANIZER'
+              ? 'Register Your Organizer Account'
+              : 'Create Your Event Ghuru Profile'}
           </h1>
         </div>
 
@@ -71,7 +81,7 @@ export function RegisterOnboardingPage() {
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Priya Ramesh"
+                placeholder="Enter full name"
                 className="h-[52px] px-sm rounded-md border border-border-line"
               />
             </label>
@@ -81,7 +91,7 @@ export function RegisterOnboardingPage() {
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="+91 98400 11223"
+                placeholder="+91 10-digit mobile number"
                 className="h-[52px] px-sm rounded-md border border-border-line"
               />
             </label>
@@ -92,7 +102,7 @@ export function RegisterOnboardingPage() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="priya@example.com"
+                placeholder="you@example.com"
                 className="h-[52px] px-sm rounded-md border border-border-line"
               />
             </label>

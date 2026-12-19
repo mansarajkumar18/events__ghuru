@@ -35,6 +35,8 @@ export function EventDetailsPage() {
   if (error || !event) return <div className="max-w-container-max mx-auto p-md"><ErrorRetry message={error || 'Event not found'} onRetry={load} /></div>;
 
   const hasSeatMap = event.sessions?.[0]?.hasSeatMap;
+  const isEnded = Boolean(event.isEnded || (event.startAt && new Date(event.startAt) <= new Date()));
+  const isSoldOut = Boolean(event.isSoldOut || event.availabilityStatus === 'SOLD_OUT');
 
   return (
     <div>
@@ -52,10 +54,14 @@ export function EventDetailsPage() {
                   Verified Organizer
                 </span>
               )}
-              <span className="inline-flex items-center gap-micro font-label text-label-sm text-card-surface tabular-nums">
-                <span className="material-symbols-outlined text-[16px] text-warning">star</span>
-                {event.ratingAvg.toFixed(1)} ({event.ratingCount.toLocaleString('en-IN')} reviews)
-              </span>
+              {event.ratingCount > 0 ? (
+                <span className="inline-flex items-center gap-micro font-label text-label-sm text-card-surface tabular-nums">
+                  <span className="material-symbols-outlined text-[16px] text-warning" aria-hidden="true">star</span>
+                  {event.ratingAvg.toFixed(1)} ({event.ratingCount.toLocaleString('en-IN')} review{event.ratingCount === 1 ? '' : 's'})
+                </span>
+              ) : (
+                <span className="font-label text-label-sm text-purple-light">No reviews yet</span>
+              )}
             </div>
 
             <h1 className="font-headline text-display-lg-mobile md:text-headline-lg text-card-surface">
@@ -75,22 +81,42 @@ export function EventDetailsPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-sm pt-sm">
-              <Link
-                to={hasSeatMap ? `/events/${event.slug}/seats` : `/events/${event.slug}/tickets`}
-                className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-xs hover:brightness-95"
-              >
-                <span className="material-symbols-outlined text-[20px]">confirmation_number</span>
-                Book Tickets • From {formatInr(event.minPriceInr)}
-              </Link>
-              <Link
-                to={`/events/${event.slug}/tickets`}
-                className="min-h-[48px] px-md rounded-md bg-navy-surface border border-card-surface/20 text-card-surface font-label text-label-lg inline-flex items-center"
-              >
-                Compare Tiers
-              </Link>
+              {isEnded ? (
+                <span className="min-h-[48px] px-lg rounded-md bg-navy-surface border border-card-surface/20 text-purple-light font-label text-label-lg inline-flex items-center gap-xs">
+                  This event has ended
+                </span>
+              ) : isSoldOut ? (
+                <>
+                  <span className="min-h-[48px] px-lg rounded-md bg-error/20 border border-error/40 text-card-surface font-label text-label-lg inline-flex items-center gap-xs">
+                    Sold Out
+                  </span>
+                  <Link
+                    to="/explore"
+                    className="min-h-[48px] px-md rounded-md bg-navy-surface border border-card-surface/20 text-card-surface font-label text-label-lg inline-flex items-center"
+                  >
+                    Explore Similar Events
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    to={hasSeatMap ? `/events/${event.slug}/seats` : `/events/${event.slug}/tickets`}
+                    className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-xs hover:brightness-95"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">confirmation_number</span>
+                    Book Tickets • From {formatInr(event.minPriceInr)}
+                  </Link>
+                  <Link
+                    to={`/events/${event.slug}/tickets`}
+                    className="min-h-[48px] px-md rounded-md bg-navy-surface border border-card-surface/20 text-card-surface font-label text-label-lg inline-flex items-center"
+                  >
+                    Compare Tiers
+                  </Link>
+                </>
+              )}
             </div>
             <p className="font-label text-label-sm text-purple-light">
-              Instant QR ticket • Free cancellation up to 24 hrs • No hidden fees
+              Instant QR ticket • All-in convenience fee &amp; GST shown clearly before payment
             </p>
           </div>
 
@@ -151,7 +177,7 @@ export function EventDetailsPage() {
               <div className="p-sm rounded-md bg-page-bg border border-border-line">
                 <span className="font-label text-label-sm uppercase text-muted-text">Metro</span>
                 <p className="font-body text-body-md text-main-text mt-micro">
-                  {event.transitInfo?.metro || 'Nearest Metro within 500m'}
+                  {event.transitInfo?.metro || 'Check venue directions & local transit'}
                 </p>
               </div>
               <div className="p-sm rounded-md bg-page-bg border border-border-line">
@@ -172,7 +198,9 @@ export function EventDetailsPage() {
           <section className="bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
             <div className="flex items-center justify-between">
               <h2 className="font-headline text-headline-md text-main-text">
-                Reviews &amp; Ratings ({event.ratingAvg.toFixed(1)} ★)
+                {event.ratingCount > 0
+                  ? `Reviews & Ratings (${event.ratingAvg.toFixed(1)} ★)`
+                  : 'Reviews & Ratings (No reviews yet)'}
               </h2>
               <Link
                 to={`/reviews?eventId=${event._id}`}
@@ -241,12 +269,22 @@ export function EventDetailsPage() {
               ))}
             </div>
 
-            <Link
-              to={hasSeatMap ? `/events/${event.slug}/seats` : `/events/${event.slug}/tickets`}
-              className="w-full min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center justify-center hover:brightness-95"
-            >
-              {hasSeatMap ? 'Select Date & Seats' : 'Choose Tickets'}
-            </Link>
+            {isEnded ? (
+              <div className="w-full min-h-[48px] rounded-md bg-page-bg border border-border-line text-muted-text font-label text-label-lg inline-flex items-center justify-center">
+                Event Ended
+              </div>
+            ) : isSoldOut ? (
+              <div className="w-full min-h-[48px] rounded-md bg-error/15 text-error font-label text-label-lg inline-flex items-center justify-center">
+                Sold Out
+              </div>
+            ) : (
+              <Link
+                to={hasSeatMap ? `/events/${event.slug}/seats` : `/events/${event.slug}/tickets`}
+                className="w-full min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center justify-center hover:brightness-95"
+              >
+                {hasSeatMap ? 'Select Date & Seats' : 'Choose Tickets'}
+              </Link>
+            )}
           </div>
 
           <div className="bg-card-surface border border-border-line rounded-lg p-md flex items-center gap-sm">

@@ -18,7 +18,7 @@ const DOC_LABELS: Record<string, string> = {
   SIGNED_AGREEMENT: 'Signed Organizer Platform Agreement',
 };
 
-router.get('/kyc/documents', authenticate, async (req: AuthRequest, res, next) => {
+router.get('/kyc/documents', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const profile = await prisma.organizerProfile.findUnique({
       where: { userId: req.user!.id },
@@ -30,7 +30,7 @@ router.get('/kyc/documents', authenticate, async (req: AuthRequest, res, next) =
   }
 });
 
-router.post('/kyc/documents', authenticate, async (req: AuthRequest, res, next) => {
+router.post('/kyc/documents', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const { docType, documentNumber, fileName, mimeType, contentBase64, expiresAt } = req.body;
     const validTypes = [
@@ -131,7 +131,7 @@ router.post('/kyc/documents', authenticate, async (req: AuthRequest, res, next) 
   }
 });
 
-router.post('/kyc', authenticate, async (req: AuthRequest, res, next) => {
+router.post('/kyc', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const {
       brandName,

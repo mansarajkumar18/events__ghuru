@@ -159,6 +159,13 @@ router.post('/login', async (req, res, next) => {
       return;
     }
 
+    if (user.role === 'ADMIN') {
+      res.status(403).json({
+        error: 'Administrators must sign in via the 2FA Admin Portal.',
+      });
+      return;
+    }
+
     if (user.status === 'SUSPENDED') {
       if (user.suspendedUntil && user.suspendedUntil < new Date()) {
         await prisma.user.update({
@@ -192,17 +199,44 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
+const otpChallengeStore = new Map<
+  string,
+  { codeHash: string; expiresAt: number; attempts: number }
+>();
+
 router.post('/otp-request', async (req, res, next) => {
   try {
     const { phone } = req.body;
-    if (!phone) {
-      res.status(400).json({ error: 'Phone number is required' });
+    const cleanPhone = String(phone || '').trim();
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 8) {
+      res.status(400).json({ error: 'Valid mobile number is required' });
       return;
     }
+    const smsConfigured = Boolean(
+      process.env.TWILIO_ACCOUNT_SID || process.env.MSG91_AUTH_KEY || process.env.WHATSAPP_API_TOKEN
+    );
+    if (!smsConfigured) {
+      res.status(503).json({
+        sent: false,
+        configured: false,
+        error:
+          'Mobile OTP SMS delivery is not configured yet. Continue as guest or sign in with email & password.',
+      });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    const codeHash = crypto.createHash('sha256').update(`${cleanPhone}:${code}`).digest('hex');
+    otpChallengeStore.set(cleanPhone, {
+      codeHash,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+      attempts: 0,
+    });
+
     res.json({
       sent: true,
-      message: `OTP sent to ${phone}`,
-      demoOtp: '123456',
+      configured: true,
+      message: `Verification code sent to ${cleanPhone}`,
     });
   } catch (err) {
     next(err);
@@ -212,24 +246,46 @@ router.post('/otp-request', async (req, res, next) => {
 router.post('/otp-verify', async (req, res, next) => {
   try {
     const { phone, otp } = req.body;
-    if (!phone || !otp || String(otp).trim().length < 4) {
-      res.status(400).json({ error: 'Valid phone number and OTP are required' });
+    const cleanPhone = String(phone || '').trim();
+    const cleanOtp = String(otp || '').trim();
+    if (!cleanPhone || !/^\d{6}$/.test(cleanOtp)) {
+      res.status(400).json({ error: 'Valid phone number and 6-digit OTP are required' });
       return;
     }
 
+    const challenge = otpChallengeStore.get(cleanPhone);
+    if (!challenge || challenge.expiresAt < Date.now()) {
+      otpChallengeStore.delete(cleanPhone);
+      res.status(400).json({ error: 'OTP expired or not requested. Please request a new code.' });
+      return;
+    }
+    challenge.attempts += 1;
+    if (challenge.attempts > 5) {
+      otpChallengeStore.delete(cleanPhone);
+      res.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new code.' });
+      return;
+    }
+    const submittedHash = crypto.createHash('sha256').update(`${cleanPhone}:${cleanOtp}`).digest('hex');
+    if (submittedHash !== challenge.codeHash) {
+      res.status(401).json({ error: 'Invalid OTP code' });
+      return;
+    }
+    otpChallengeStore.delete(cleanPhone);
+
     let user = await prisma.user.findFirst({
-      where: { phone: String(phone).trim() },
+      where: { phone: cleanPhone },
       include: { organizerProfile: true },
     });
 
     if (!user) {
-      const cleanDigits = String(phone).replace(/\D/g, '').slice(-10) || '9999999999';
-      const passwordHash = await bcrypt.hash('otp-user-' + cleanDigits, 10);
+      const cleanDigits = cleanPhone.replace(/\D/g, '').slice(-10) || '0000000000';
+      const randomPassword = crypto.randomBytes(16).toString('hex');
+      const passwordHash = await bcrypt.hash(randomPassword, 10);
       user = await prisma.user.create({
         data: {
-          name: `Guest ${cleanDigits.slice(-4)}`,
-          email: `user_${cleanDigits}@eventghuru.in`,
-          phone: String(phone).trim(),
+          name: `Member ${cleanDigits.slice(-4)}`,
+          email: `member_${cleanDigits}_${crypto.randomBytes(2).toString('hex')}@users.eventghuru.in`,
+          phone: cleanPhone,
           passwordHash,
           role: 'USER',
           city: 'Chennai',
@@ -357,7 +413,7 @@ router.post('/admin-login', async (req, res, next) => {
     let remainingHashes = user.twoFactorRecoveryHashes ?? [];
     let usedRecovery = false;
     const hasEnrolledTotp = Boolean(
-      user.twoFactorSecret && user.twoFactorSecret.length >= 16 && user.twoFactorSecret !== '482910'
+      user.twoFactorSecret && user.twoFactorSecret.length >= 16
     );
 
     if (recoveryCode) {
@@ -369,9 +425,6 @@ router.post('/admin-login', async (req, res, next) => {
       }
     } else if (hasEnrolledTotp && user.twoFactorSecret) {
       twoFactorOk = verifyTotpCode(user.twoFactorSecret, String(totpCode));
-    } else {
-      // Safe zero-lockout rollout for legacy / un-enrolled admin accounts
-      twoFactorOk = String(totpCode).trim() === '482910' || String(totpCode).trim() === user.twoFactorSecret;
     }
 
     if (!twoFactorOk) {
@@ -379,7 +432,7 @@ router.post('/admin-login', async (req, res, next) => {
       res.status(401).json({
         error: hasEnrolledTotp
           ? 'Invalid 6-digit TOTP authenticator or recovery code'
-          : 'Invalid 2FA authenticator code (legacy demo: 482910)',
+          : '2FA enrollment required: sign in with a valid single-use recovery code to enroll TOTP',
       });
       return;
     }

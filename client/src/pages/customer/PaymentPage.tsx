@@ -16,7 +16,7 @@ export function PaymentPage() {
   const navigate = useNavigate();
 
   const [method, setMethod] = useState<'UPI' | 'CARD' | 'NETBANKING' | 'WALLET'>('UPI');
-  const [upiId, setUpiId] = useState('aarav@okhdfcbank');
+  const [upiId, setUpiId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -156,7 +156,7 @@ export function PaymentPage() {
             {submitting ? 'Confirming Atomic Booking...' : `Pay ${formatInrRaw(totalInr)}`}
           </button>
           <p className="font-label text-label-sm text-purple-light text-center">
-            Instant QR ticket issued immediately in PostgreSQL &amp; MongoDB
+            Instant QR ticket issued immediately upon payment confirmation
           </p>
         </aside>
       </div>

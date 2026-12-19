@@ -81,6 +81,33 @@ export function SeatSelectionPage() {
     return <div className="max-w-container-max mx-auto p-md"><CardSkeleton count={1} /></div>;
   }
 
+  const isEnded = Boolean(event.isEnded || (event.startAt && new Date(event.startAt) <= new Date()));
+  const isSoldOut = Boolean(event.isSoldOut || event.availabilityStatus === 'SOLD_OUT');
+  if (isEnded || isSoldOut) {
+    return (
+      <div className="max-w-2xl mx-auto px-sm md:px-md py-2xl text-center bg-card-surface border border-border-line rounded-lg my-xl flex flex-col gap-md items-center">
+        <span className="material-symbols-outlined text-[48px] text-muted-text" aria-hidden="true">
+          {isEnded ? 'event_busy' : 'event_seat'}
+        </span>
+        <h1 className="font-headline text-headline-md text-main-text">
+          {isEnded ? 'This event has ended' : 'All seats are sold out'}
+        </h1>
+        <p className="font-body text-body-md text-muted-text">
+          {isEnded
+            ? 'Seat selection is closed because this event has already started or ended.'
+            : 'All passes for this show are currently sold out.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate(`/events/${event.slug}`)}
+          className="min-h-[44px] px-lg rounded-md bg-deep-navy text-card-surface font-label text-label-md"
+        >
+          Back to Event Page
+        </button>
+      </div>
+    );
+  }
+
   const rows = [...new Set(seats.map((s) => s.row))];
   const subtotal = selectedSeats.reduce((sum, s) => sum + s.priceInr, 0);
 

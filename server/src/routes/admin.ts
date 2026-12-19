@@ -3187,7 +3187,7 @@ router.get('/admins', requirePermission(ADMIN_PERMISSIONS.MANAGE_ADMINS), async 
       admins: admins.map((a) => ({
         ...a,
         twoFactorSecret: undefined,
-        totpEnrolled: Boolean(a.twoFactorSecret && a.twoFactorSecret.length >= 16 && a.twoFactorSecret !== '482910'),
+        totpEnrolled: Boolean(a.twoFactorSecret && a.twoFactorSecret.length >= 16),
       })),
       invites,
       rolePresets: ROLE_PERMISSION_PRESETS,
@@ -3388,13 +3388,14 @@ router.post(
         return;
       }
 
+      const recoverySet = generateRecoveryCodes(4);
       await prisma.$transaction(async (tx) => {
         await tx.user.update({
           where: { id: adminId },
           data: {
             twoFactorEnabled: false,
-            twoFactorSecret: '482910',
-            twoFactorRecoveryHashes: [],
+            twoFactorSecret: null,
+            twoFactorRecoveryHashes: recoverySet.hashes,
             failedLoginAttempts: 0,
             lockedUntil: null,
             tokenVersion: { increment: 1 },
@@ -3412,12 +3413,16 @@ router.post(
           targetType: 'ADMIN_USER',
           targetId: adminId,
           before: { twoFactorEnabled: target.twoFactorEnabled },
-          after: { twoFactorEnabled: false, resetToLegacyFallback: true },
+          after: { twoFactorEnabled: false, issuedRecoveryCodesCount: recoverySet.plaintext.length },
           reason: String(reason).trim(),
         });
       });
 
-      res.json({ ok: true, message: 'Admin 2FA reset; all active sessions revoked.' });
+      res.json({
+        ok: true,
+        message: 'Admin 2FA reset; all active sessions revoked. Deliver a one-time recovery code securely.',
+        oneTimeRecoveryCodes: recoverySet.plaintext,
+      });
     } catch (err) {
       next(err);
     }
@@ -3464,7 +3469,7 @@ router.get('/profile', async (req: AuthRequest, res, next) => {
         twoFactorRecoveryHashes: undefined,
         recoveryCodesRemaining: user.twoFactorRecoveryHashes.length,
         totpEnrolled: Boolean(
-          user.twoFactorSecret && user.twoFactorSecret.length >= 16 && user.twoFactorSecret !== '482910'
+          user.twoFactorSecret && user.twoFactorSecret.length >= 16
         ),
       },
       sessions: sessions.map((s) => ({

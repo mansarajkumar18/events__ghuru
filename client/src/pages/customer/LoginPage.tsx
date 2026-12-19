@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import type { User } from '../../types';
@@ -7,9 +7,12 @@ import type { User } from '../../types';
 export function LoginPage() {
   const { loginWithToken } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const rawReturnTo = params.get('returnTo') || '';
+  const safeReturnTo = rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//') ? rawReturnTo : '';
 
-  const [email, setEmail] = useState('aarav@eventghuru.in');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -23,9 +26,13 @@ export function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       loginWithToken(res.token, res.user);
-      if (res.user.role === 'ORGANIZER') navigate('/organizer/dashboard');
-      else if (res.user.role === 'ADMIN') navigate('/admin/dashboard');
-      else navigate('/');
+      if (safeReturnTo) {
+        navigate(safeReturnTo, { replace: true });
+      } else if (res.user.role === 'ORGANIZER') {
+        navigate('/organizer/dashboard', { replace: true });
+      } else {
+        navigate('/', { replace: true });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -46,27 +53,13 @@ export function LoginPage() {
           Access instant QR tickets, saved wishlists, Ghuru Coins rewards, and one-tap checkouts across India.
         </p>
         <div className="bg-navy-surface/80 border border-card-surface/15 rounded-lg p-md flex flex-col gap-xs text-label-md">
-          <p className="font-label text-purple-light uppercase text-label-sm">Demo Accounts (Seeded)</p>
-          <button
-            type="button"
-            onClick={() => {
-              setEmail('aarav@eventghuru.in');
-              setPassword('password123');
-            }}
-            className="text-left hover:text-vibrant-orange"
-          >
-            Customer: <code>aarav@eventghuru.in</code> / <code>password123</code>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEmail('organizer@eventghuru.in');
-              setPassword('password123');
-            }}
-            className="text-left hover:text-vibrant-orange"
-          >
-            Organizer: <code>organizer@eventghuru.in</code> / <code>password123</code>
-          </button>
+          <p className="font-label text-purple-light uppercase text-label-sm">Hosting an Event?</p>
+          <p className="font-body text-body-md text-purple-light">
+            Sign in with your Organizer credentials or learn how KYC verification &amp; Razorpay payouts work.
+          </p>
+          <Link to="/for-organizers" className="font-label text-label-md text-vibrant-orange hover:underline w-fit">
+            Explore Organizer Studio →
+          </Link>
         </div>
       </div>
 
@@ -88,6 +81,8 @@ export function LoginPage() {
             <input
               required
               type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="h-[52px] px-sm rounded-md border border-border-line"
@@ -98,6 +93,8 @@ export function LoginPage() {
             <input
               required
               type="password"
+              autoComplete="current-password"
+              placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="h-[52px] px-sm rounded-md border border-border-line"
@@ -116,12 +113,15 @@ export function LoginPage() {
         <div className="mt-md pt-md border-t border-border-line flex flex-wrap justify-between gap-sm text-label-md font-label">
           <span>
             New here?{' '}
-            <Link to="/register" className="text-electric-purple hover:underline">
+            <Link
+              to={safeReturnTo ? `/register?returnTo=${encodeURIComponent(safeReturnTo)}` : '/register'}
+              className="text-electric-purple hover:underline"
+            >
               Create Profile
             </Link>
           </span>
-          <Link to="/admin/login" className="text-muted-text hover:text-main-text">
-            Admin 2FA Login →
+          <Link to="/help" className="text-muted-text hover:text-main-text">
+            Need help signing in?
           </Link>
         </div>
       </div>

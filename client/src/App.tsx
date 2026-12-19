@@ -3,6 +3,7 @@ import { AuthProvider } from './context/AuthContext';
 import { CityProvider } from './context/CityContext';
 import { CartProvider } from './context/CartContext';
 import { CustomerLayout } from './components/layout/CustomerLayout';
+import { RequireAuth, RequireRole, ScrollToTop } from './components/auth/RouteGuards';
 
 // Customer Screens (1-20 + 2b)
 import { HomePage } from './pages/customer/HomePage';
@@ -34,6 +35,17 @@ import { TicketPricingPage } from './pages/organizer/TicketPricingPage';
 import { BookingsAttendeesPage } from './pages/organizer/BookingsAttendeesPage';
 import { QrScannerPage } from './pages/organizer/QrScannerPage';
 import { RefundsPayoutsPage } from './pages/organizer/RefundsPayoutsPage';
+import { ForOrganizersPage } from './pages/organizer/ForOrganizersPage';
+
+// Legal & Trust Pages
+import {
+  AboutPage,
+  ContactPage,
+  HelpFaqPage,
+  PrivacyPage,
+  RefundPolicyPage,
+  TermsPage,
+} from './pages/legal/TrustPages';
 
 // Admin Portal Screens (28-37)
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
@@ -53,6 +65,7 @@ import { PayoutsMonitoringPage } from './pages/admin/PayoutsMonitoringPage';
 export default function App() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <AuthProvider>
         <CityProvider>
           <CartProvider>
@@ -73,35 +86,44 @@ export default function App() {
               <Route path="/ticket/:bookingCode" element={<CustomerLayout><DigitalTicketPage /></CustomerLayout>} />
               <Route path="/login" element={<CustomerLayout><LoginPage /></CustomerLayout>} />
               <Route path="/register" element={<CustomerLayout><RegisterOnboardingPage /></CustomerLayout>} />
-              <Route path="/my-bookings" element={<CustomerLayout><MyBookingsPage /></CustomerLayout>} />
-              <Route path="/wishlist" element={<CustomerLayout><WishlistPage /></CustomerLayout>} />
-              <Route path="/profile" element={<CustomerLayout><UserProfilePage /></CustomerLayout>} />
-              <Route path="/notifications" element={<CustomerLayout><NotificationsPage /></CustomerLayout>} />
+              <Route path="/my-bookings" element={<CustomerLayout><RequireAuth><MyBookingsPage /></RequireAuth></CustomerLayout>} />
+              <Route path="/wishlist" element={<CustomerLayout><RequireAuth><WishlistPage /></RequireAuth></CustomerLayout>} />
+              <Route path="/profile" element={<CustomerLayout><RequireAuth><UserProfilePage /></RequireAuth></CustomerLayout>} />
+              <Route path="/notifications" element={<CustomerLayout><RequireAuth><NotificationsPage /></RequireAuth></CustomerLayout>} />
               <Route path="/reviews" element={<CustomerLayout><ReviewsRatingsPage /></CustomerLayout>} />
 
-              {/* Organizer Studio Shell (Screens 21-27) */}
-              <Route path="/organizer/kyc" element={<OrganizerVerificationPage />} />
-              <Route path="/organizer/dashboard" element={<OrganizerDashboardPage />} />
-              <Route path="/organizer/create-event" element={<CreateEventWizardPage />} />
-              <Route path="/organizer/pricing" element={<TicketPricingPage />} />
-              <Route path="/organizer/attendees" element={<BookingsAttendeesPage />} />
-              <Route path="/organizer/scanner" element={<QrScannerPage />} />
-              <Route path="/organizer/payouts" element={<RefundsPayoutsPage />} />
+              {/* Public Organizer Onboarding & Legal/Trust Pages */}
+              <Route path="/for-organizers" element={<CustomerLayout><ForOrganizersPage /></CustomerLayout>} />
+              <Route path="/about" element={<CustomerLayout><AboutPage /></CustomerLayout>} />
+              <Route path="/contact" element={<CustomerLayout><ContactPage /></CustomerLayout>} />
+              <Route path="/help" element={<CustomerLayout><HelpFaqPage /></CustomerLayout>} />
+              <Route path="/terms" element={<CustomerLayout><TermsPage /></CustomerLayout>} />
+              <Route path="/privacy" element={<CustomerLayout><PrivacyPage /></CustomerLayout>} />
+              <Route path="/refund-policy" element={<CustomerLayout><RefundPolicyPage /></CustomerLayout>} />
 
-              {/* Admin Control Shell (Screens 28-37) */}
+              {/* Organizer Studio Shell (Protected by ORGANIZER / ADMIN role) */}
+              <Route path="/organizer/kyc" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><OrganizerVerificationPage /></RequireRole>} />
+              <Route path="/organizer/dashboard" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><OrganizerDashboardPage /></RequireRole>} />
+              <Route path="/organizer/create-event" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><CreateEventWizardPage /></RequireRole>} />
+              <Route path="/organizer/pricing" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><TicketPricingPage /></RequireRole>} />
+              <Route path="/organizer/attendees" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><BookingsAttendeesPage /></RequireRole>} />
+              <Route path="/organizer/scanner" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><QrScannerPage /></RequireRole>} />
+              <Route path="/organizer/payouts" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><RefundsPayoutsPage /></RequireRole>} />
+
+              {/* Admin Control Shell (Direct URL login; internals protected by ADMIN role) */}
               <Route path="/admin/login" element={<AdminLoginPage />} />
-              <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
-              <Route path="/admin/approvals" element={<EventApprovalQueuePage />} />
-              <Route path="/admin/moderation" element={<EventModerationPage />} />
-              <Route path="/admin/users" element={<UserManagementPage />} />
-              <Route path="/admin/organizers" element={<OrganizerManagementPage />} />
-              <Route path="/admin/payments" element={<PaymentsMonitoringPage />} />
-              <Route path="/admin/payouts" element={<PayoutsMonitoringPage />} />
-              <Route path="/admin/refunds" element={<RefundManagementPage />} />
-              <Route path="/admin/analytics" element={<ReportsAnalyticsPage />} />
-              <Route path="/admin/reports" element={<ReportsBuilderPage />} />
-              <Route path="/admin/settings" element={<PlatformSettingsPage />} />
-              <Route path="/admin/security" element={<AdminSecurityAuditPage />} />
+              <Route path="/admin/dashboard" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><AdminDashboardPage /></RequireRole>} />
+              <Route path="/admin/approvals" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><EventApprovalQueuePage /></RequireRole>} />
+              <Route path="/admin/moderation" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><EventModerationPage /></RequireRole>} />
+              <Route path="/admin/users" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><UserManagementPage /></RequireRole>} />
+              <Route path="/admin/organizers" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><OrganizerManagementPage /></RequireRole>} />
+              <Route path="/admin/payments" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><PaymentsMonitoringPage /></RequireRole>} />
+              <Route path="/admin/payouts" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><PayoutsMonitoringPage /></RequireRole>} />
+              <Route path="/admin/refunds" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><RefundManagementPage /></RequireRole>} />
+              <Route path="/admin/analytics" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><ReportsAnalyticsPage /></RequireRole>} />
+              <Route path="/admin/reports" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><ReportsBuilderPage /></RequireRole>} />
+              <Route path="/admin/settings" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><PlatformSettingsPage /></RequireRole>} />
+              <Route path="/admin/security" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><AdminSecurityAuditPage /></RequireRole>} />
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

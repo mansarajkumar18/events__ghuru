@@ -66,7 +66,7 @@ export function HomePage() {
 
   const handleToggleWishlist = async (eventId: string) => {
     if (!user) {
-      navigate('/login');
+      navigate('/login?returnTo=%2F');
       return;
     }
     const res = await apiFetch<{ saved: boolean }>(`/users/wishlist/${eventId}`, { method: 'POST' });
@@ -102,9 +102,13 @@ export function HomePage() {
 
         <div className="relative z-10 max-w-container-max mx-auto px-sm md:px-md py-xl lg:py-2xl flex flex-col gap-md">
           <div className="max-w-2xl flex flex-col gap-sm">
-            <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-card-surface/10 text-purple-light font-label text-label-sm uppercase w-fit">
-              <span className="material-symbols-outlined text-[16px] text-vibrant-orange">bolt</span>
-              {events.length || 248} Live Events in {city === 'All' ? 'India' : city} This Week
+            <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-card-surface/10 text-purple-light font-label text-label-sm uppercase w-fit min-h-[28px]">
+              <span className="material-symbols-outlined text-[16px] text-vibrant-orange" aria-hidden="true">bolt</span>
+              {loading ? (
+                <span className="inline-block w-36 h-3.5 rounded bg-card-surface/20 animate-pulse" />
+              ) : (
+                `${events.length} Live Event${events.length === 1 ? '' : 's'} in ${city === 'All' ? 'India' : city}`
+              )}
             </span>
             <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-card-surface">
               Discover. Book. Experience.
@@ -223,15 +227,19 @@ export function HomePage() {
       <div className="max-w-container-max mx-auto px-sm md:px-md flex flex-col gap-xl pt-xl">
         {error && <ErrorRetry message={error} onRetry={loadData} />}
 
-        {/* PICKED FOR YOU */}
+        {/* UPCOMING / RECOMMENDED EVENTS */}
         <section className="flex flex-col gap-md">
           <div className="flex items-end justify-between gap-sm">
             <div>
               <h2 className="font-headline text-headline-lg text-main-text">
-                Picked for you in {city === 'All' ? 'India' : city}
+                {user
+                  ? `Recommended for you in ${city === 'All' ? 'India' : city}`
+                  : `Upcoming in ${city === 'All' ? 'India' : city}`}
               </h2>
               <p className="font-body text-body-md text-muted-text">
-                Curated from live concerts, comedy &amp; weekend experiences
+                {user
+                  ? 'Based on your saved city and interests'
+                  : 'Curated from live upcoming events across categories'}
               </p>
             </div>
             <Link

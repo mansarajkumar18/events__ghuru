@@ -89,8 +89,12 @@ export function SearchResultsPage() {
         </div>
       </div>
 
-      <h2 className="font-headline text-headline-md text-main-text tabular-nums">
-        {events.length} matching event{events.length === 1 ? '' : 's'}
+      <h2 className="font-headline text-headline-md text-main-text tabular-nums min-h-[32px] flex items-center">
+        {loading ? (
+          <span className="inline-block w-44 h-6 rounded bg-border-line animate-pulse" />
+        ) : (
+          `${events.length} matching event${events.length === 1 ? '' : 's'}`
+        )}
       </h2>
 
       {loading ? (

@@ -69,7 +69,7 @@ export function ExplorePage() {
 
   const handleToggleWishlist = async (eventId: string) => {
     if (!user) {
-      navigate('/login');
+      navigate(`/login?returnTo=${encodeURIComponent('/explore' + window.location.search)}`);
       return;
     }
     const res = await apiFetch<{ saved: boolean }>(`/users/wishlist/${eventId}`, { method: 'POST' });
@@ -161,8 +161,12 @@ export function ExplorePage() {
     <div className="max-w-container-max mx-auto px-sm md:px-md py-lg flex flex-col gap-lg">
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <div>
-          <h1 className="font-headline text-headline-lg text-main-text">
-            {events.length} events in {city === 'All' ? 'India' : city}
+          <h1 className="font-headline text-headline-lg text-main-text min-h-[36px] flex items-center">
+            {loading ? (
+              <span className="inline-block w-48 h-7 rounded bg-border-line animate-pulse" />
+            ) : (
+              `${events.length} event${events.length === 1 ? '' : 's'} in ${city === 'All' ? 'India' : city}`
+            )}
           </h1>
           <p className="font-body text-body-md text-muted-text">
             Showing verified events with instant QR tickets

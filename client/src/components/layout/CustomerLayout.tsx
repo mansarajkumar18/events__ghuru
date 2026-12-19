@@ -103,7 +103,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                 Map View
               </NavLink>
               <Link
-                to={user?.role === 'ORGANIZER' || user?.role === 'ADMIN' ? '/organizer/dashboard' : '/organizer/kyc'}
+                to={user?.role === 'ORGANIZER' || user?.role === 'ADMIN' ? '/organizer/dashboard' : '/for-organizers'}
                 className="font-label text-label-lg text-purple-light hover:text-card-surface transition-colors"
               >
                 For Organizers
@@ -216,7 +216,10 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
               <span className="font-headline text-title-md text-card-surface">Event Ghuru</span>
             </div>
             <p className="font-body text-body-md text-purple-light">
-              Discover. Book. Experience. India&apos;s trusted live event marketplace.
+              Discover. Book. Experience. Live events across India.
+            </p>
+            <p className="font-label text-label-sm text-purple-light/90">
+              Support: <a href="mailto:support@eventghuru.in" className="underline hover:text-card-surface">support@eventghuru.in</a>
             </p>
           </div>
           <div className="flex flex-col gap-xs">
@@ -230,6 +233,9 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             <Link to="/map" className="font-body text-body-md text-card-surface hover:text-purple-light">
               Events Near Me
             </Link>
+            <Link to="/reviews" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Attendee Reviews
+            </Link>
           </div>
           <div className="flex flex-col gap-xs">
             <span className="font-label text-label-sm uppercase text-purple-light">Account</span>
@@ -240,41 +246,44 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
               Saved Wishlist
             </Link>
             <Link to="/profile" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Ghuru Coins
+              Profile &amp; Ghuru Coins
+            </Link>
+            <Link to="/for-organizers" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              For Organizers
             </Link>
           </div>
           <div className="flex flex-col gap-xs">
-            <span className="font-label text-label-sm uppercase text-purple-light">Portals</span>
-            <Link to="/organizer/dashboard" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Organizer Studio
+            <span className="font-label text-label-sm uppercase text-purple-light">Trust &amp; Support</span>
+            <Link to="/about" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              About Event Ghuru
             </Link>
-            <Link to="/organizer/kyc" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Organizer KYC
+            <Link to="/help" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Help &amp; FAQ
             </Link>
-            <Link to="/admin/login" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Admin Control (2FA)
+            <Link to="/contact" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Contact &amp; Grievance
             </Link>
           </div>
           <div className="flex flex-col gap-xs">
-            <span className="font-label text-label-sm uppercase text-purple-light">Support</span>
-            <Link to="/notifications" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Alerts &amp; Updates
+            <span className="font-label text-label-sm uppercase text-purple-light">Legal</span>
+            <Link to="/terms" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Terms of Service
             </Link>
-            <Link to="/reviews" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Reviews &amp; Ratings
+            <Link to="/privacy" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Privacy Policy
             </Link>
-            <Link to="/cart" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              View Cart
+            <Link to="/refund-policy" className="font-body text-body-md text-card-surface hover:text-purple-light">
+              Refund &amp; Cancellation
             </Link>
           </div>
         </div>
         <div className="border-t border-navy-surface">
           <div className="max-w-container-max mx-auto px-sm md:px-md py-md flex flex-col md:flex-row items-center justify-between gap-sm">
             <p className="font-label text-label-sm text-purple-light">
-              Cities: Chennai • Bengaluru • Mumbai • Delhi NCR • Hyderabad • Pune
+              © 2026 Event Ghuru • [Legal Entity Review Pending]
             </p>
             <p className="font-label text-label-sm text-purple-light">
-              Payments: UPI • RuPay • Visa • Mastercard • NetBanking
+              Payments via Razorpay: UPI • RuPay • Visa • Mastercard • NetBanking
             </p>
           </div>
         </div>

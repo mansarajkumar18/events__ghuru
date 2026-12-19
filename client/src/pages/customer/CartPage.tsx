@@ -129,7 +129,7 @@ export function CartPage() {
               type="text"
               value={promoInput}
               onChange={(e) => setPromoInput(e.target.value)}
-              placeholder="Promo code (GHURU100)"
+              placeholder="Enter promo code"
               className="flex-1 h-[44px] px-sm rounded-md border border-border-line text-body-md uppercase"
             />
             <button

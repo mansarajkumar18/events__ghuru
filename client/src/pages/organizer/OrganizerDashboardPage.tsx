@@ -36,8 +36,8 @@ export function OrganizerDashboardPage() {
       .catch((err) => setError(err instanceof Error ? err.message : 'Sign in as an Organizer to view studio metrics.'));
   }, []);
 
-  const bars = [42, 58, 49, 76, 88, 95, 74];
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const recentBookings = data?.recentBookings ?? [];
+  const totalRecentRevenue = recentBookings.reduce((s, b) => s + (b.totalInr || 0), 0);
 
   return (
     <OrganizerLayout>
@@ -82,13 +82,13 @@ export function OrganizerDashboardPage() {
         <KpiCard
           label="Total Revenue"
           value={formatInrRaw(data?.kpis.totalRevenueInr || 0)}
-          delta="+18.4% vs last month"
+          delta={`${data?.kpis.totalBookings || 0} confirmed orders`}
           stroke="#12B76A"
         />
         <KpiCard
           label="Tickets Sold"
           value={String(data?.kpis.ticketsSold || 0)}
-          delta="+12.1% vs last month"
+          delta="From confirmed bookings"
           stroke="#7C3AED"
         />
         <KpiCard
@@ -106,39 +106,62 @@ export function OrganizerDashboardPage() {
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg">
-        {/* Sales Analytics Chart */}
+        {/* Recent Orders Activity */}
         <section className="lg:col-span-8 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
           <div className="flex items-center justify-between">
             <h2 className="font-headline text-title-md text-main-text">
-              Sales Analytics (Revenue &amp; Tickets)
+              Recent Booking Velocity
             </h2>
-            <span className="font-label text-label-sm text-muted-text uppercase">Last 7 Days</span>
+            <span className="font-label text-label-sm text-muted-text uppercase tabular-nums">
+              {recentBookings.length} Recent Order{recentBookings.length === 1 ? '' : 's'}
+            </span>
           </div>
-          <div className="h-52 flex items-end justify-between gap-sm pt-md">
-            {bars.map((pct, i) => (
-              <div key={days[i]} className="flex-1 flex flex-col items-center gap-xs h-full justify-end">
-                <div
-                  style={{ height: `${pct}%` }}
-                  className="w-full max-w-[44px] rounded-t-md bg-gradient-to-t from-electric-purple to-vibrant-orange transition-all"
-                />
-                <span className="font-label text-label-sm text-muted-text">{days[i]}</span>
-              </div>
-            ))}
-          </div>
+          {recentBookings.length === 0 ? (
+            <div className="h-52 rounded-md bg-page-bg border border-border-line flex flex-col items-center justify-center text-center p-md">
+              <p className="font-title text-label-lg text-main-text">No bookings recorded yet</p>
+              <p className="font-body text-body-md text-muted-text mt-micro">
+                Real-time ticket revenue bars appear here as soon as attendees complete orders.
+              </p>
+            </div>
+          ) : (
+            <div className="h-52 flex items-end justify-between gap-sm pt-md">
+              {recentBookings.slice(0, 7).map((b) => {
+                const pct =
+                  totalRecentRevenue > 0
+                    ? Math.max(12, Math.round(((b.totalInr || 0) / Math.max(...recentBookings.slice(0, 7).map((x) => x.totalInr || 1))) * 100))
+                    : 15;
+                return (
+                  <div key={b.id} className="flex-1 flex flex-col items-center gap-xs h-full justify-end">
+                    <span className="font-label text-label-sm text-muted-text tabular-nums">
+                      {formatInrRaw(b.totalInr)}
+                    </span>
+                    <div
+                      style={{ height: `${pct}%` }}
+                      className="w-full max-w-[44px] rounded-t-md bg-gradient-to-t from-electric-purple to-vibrant-orange transition-all"
+                    />
+                    <span className="font-label text-label-sm text-muted-text truncate max-w-full">
+                      {b.bookingCode}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Next Payout Card */}
         <section className="lg:col-span-4 bg-deep-navy text-card-surface rounded-lg p-lg flex flex-col justify-between gap-md">
           <div>
             <span className="px-xs py-micro rounded-full bg-navy-surface text-purple-light font-label text-label-sm uppercase">
-              Automated Settlement
+              Settlement Ledger
             </span>
             <h2 className="font-headline text-headline-md mt-sm tabular-nums">
-              Next payout {formatInrRaw(data?.nextPayout.amountInr || 84500)} on Friday
+              Next payout: {formatInrRaw(data?.nextPayout?.amountInr ?? 0)}
             </h2>
             <p className="font-body text-body-md text-purple-light mt-xs">
-              {data?.organizerProfile?.bankName || 'HDFC Bank'} ••••{' '}
-              {data?.organizerProfile?.bankAccountLast4 || '4821'}
+              {data?.organizerProfile?.bankAccountLast4
+                ? `${data.organizerProfile.bankName || 'Bank'} •••• ${data.organizerProfile.bankAccountLast4}`
+                : 'Bank account not linked yet — complete KYC'}
             </p>
           </div>
           <Link

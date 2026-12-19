@@ -529,3 +529,45 @@ test('PostgreSQL Prisma utility: redacts credentials cleanly and tracks sanitize
   assert.equal(getLastPgError(), 'Sample sanitized DB error');
   setLastPgError(null);
 });
+
+test('Phase 1 Security & Auth Guards: organizer routes block guests & USER role; OTP endpoint does not disclose demoOtp', async () => {
+  for (const [method, url] of [
+    ['GET', '/api/organizer/kyc/documents'],
+    ['POST', '/api/organizer/kyc'],
+    ['GET', '/api/organizer/dashboard'],
+  ]) {
+    const guestRes = await fetch(`${baseUrl}${url}`, { method });
+    assert.equal(guestRes.status, 401, `Expected 401 for guest on ${method} ${url}`);
+  }
+
+  const customerToken = signToken({
+    id: 'cust-1',
+    email: 'cust@example.com',
+    name: 'Customer',
+    role: 'USER',
+  });
+  for (const [method, url] of [
+    ['GET', '/api/organizer/kyc/documents'],
+    ['POST', '/api/organizer/kyc/documents'],
+    ['POST', '/api/organizer/kyc'],
+    ['GET', '/api/organizer/dashboard'],
+  ]) {
+    const userRes = await fetch(`${baseUrl}${url}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${customerToken}`,
+      },
+      ...(method === 'POST' ? { body: JSON.stringify({}) } : {}),
+    });
+    assert.equal(userRes.status, 403, `Expected 403 for USER on ${method} ${url}`);
+  }
+
+  const otpRes = await fetch(`${baseUrl}/api/auth/otp-request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: '+91 9840000000' }),
+  });
+  const otpBody = await otpRes.json();
+  assert.equal(otpBody.demoOtp, undefined);
+});

@@ -1005,7 +1005,7 @@ export function PlatformSettingsPage() {
                       <strong>Preview:</strong>{' '}
                       {t.body
                         .replace(/\{\{name\}\}/g, previewSampleName)
-                        .replace(/\{\{bookingCode\}\}/g, 'EG-84920A')
+                        .replace(/\{\{bookingCode\}\}/g, 'EG-XXXXXX')
                         .replace(/\{\{eventTitle\}\}/g, 'Anirudh Live')}
                     </p>
                   </div>

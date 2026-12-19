@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import type { User } from '../../types';
@@ -7,9 +7,16 @@ import type { User } from '../../types';
 export function AdminLoginPage() {
   const { loginWithToken } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('admin@eventghuru.in');
-  const [password, setPassword] = useState('admin123');
-  const [totpCode, setTotpCode] = useState('482910');
+  const [params] = useSearchParams();
+  const rawReturnTo = params.get('returnTo') || '';
+  const safeReturnTo =
+    rawReturnTo.startsWith('/admin') && !rawReturnTo.startsWith('//')
+      ? rawReturnTo
+      : '/admin/dashboard';
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState('');
@@ -29,7 +36,7 @@ export function AdminLoginPage() {
         ),
       });
       loginWithToken(res.token, res.user);
-      navigate('/admin/dashboard');
+      navigate(safeReturnTo, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin authentication failed');
     } finally {
@@ -42,7 +49,7 @@ export function AdminLoginPage() {
       <div className="w-full max-w-md bg-navy-surface border border-card-surface/15 rounded-xl p-xl flex flex-col gap-md shadow-2xl">
         <div className="flex items-center gap-xs">
           <span className="w-10 h-10 rounded-sm bg-electric-purple inline-flex items-center justify-center">
-            <span className="material-symbols-outlined">admin_panel_settings</span>
+            <span className="material-symbols-outlined" aria-hidden="true">admin_panel_settings</span>
           </span>
           <div>
             <h1 className="font-headline text-title-md">Event Ghuru Control</h1>
@@ -64,6 +71,8 @@ export function AdminLoginPage() {
             <input
               required
               type="email"
+              autoComplete="email"
+              placeholder="admin@company.in"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface"
@@ -74,6 +83,8 @@ export function AdminLoginPage() {
             <input
               required
               type="password"
+              autoComplete="current-password"
+              placeholder="Enter admin password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface"
@@ -84,7 +95,7 @@ export function AdminLoginPage() {
               <span className="font-label text-label-md text-purple-light">
                 {useRecovery
                   ? 'Single-Use Recovery Code'
-                  : '6-Digit Authenticator Code (Demo: 482910)'}
+                  : '6-Digit Authenticator Code'}
               </span>
               <button
                 type="button"
@@ -107,7 +118,10 @@ export function AdminLoginPage() {
               <input
                 required
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
+                placeholder="000000"
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
                 className="h-[48px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-price tracking-widest text-center text-title-md tabular-nums"

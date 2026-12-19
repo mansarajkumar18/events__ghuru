@@ -265,7 +265,7 @@ export function OrganizerVerificationPage() {
               <input
                 value={pan}
                 onChange={(e) => setPan(e.target.value.toUpperCase())}
-                placeholder="ABCDE1234F"
+                placeholder="10-character PAN"
                 className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
               />
             </label>
@@ -274,7 +274,7 @@ export function OrganizerVerificationPage() {
               <input
                 value={gstin}
                 onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                placeholder="33ABCDE1234F1Z5"
+                placeholder="15-character GSTIN"
                 className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
               />
             </label>
@@ -310,7 +310,7 @@ export function OrganizerVerificationPage() {
               <input
                 value={ifsc}
                 onChange={(e) => setIfsc(e.target.value.toUpperCase())}
-                placeholder="HDFC0000142"
+                placeholder="11-character IFSC"
                 className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
               />
             </label>

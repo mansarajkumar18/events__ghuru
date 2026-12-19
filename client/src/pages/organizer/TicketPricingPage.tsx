@@ -51,7 +51,7 @@ export function TicketPricingPage() {
       method: 'PATCH',
       body: JSON.stringify({ ticketTiers: updatedTiers }),
     });
-    setMsg('Ticket tier pricing updated in MongoDB!');
+    setMsg('Ticket tier pricing updated!');
     load();
   };
 
@@ -66,7 +66,7 @@ export function TicketPricingPage() {
       }),
     });
     setNewCode('');
-    setMsg('Promo code saved in PostgreSQL!');
+    setMsg('Promo code saved!');
     load();
   };
 

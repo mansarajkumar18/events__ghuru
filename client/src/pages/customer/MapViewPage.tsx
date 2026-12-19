@@ -63,7 +63,7 @@ export function MapViewPage() {
               <div className="flex flex-col justify-between min-w-0 flex-1">
                 <div>
                   <span className="font-label text-label-sm uppercase text-electric-purple">
-                    {ev.category} • {ev.distanceKm} km
+                    {ev.category}
                   </span>
                   <h2 className="font-title text-label-lg text-main-text truncate">{ev.title}</h2>
                   <p className="font-body text-label-md text-muted-text truncate">

@@ -63,7 +63,7 @@ export function CreateEventWizardPage() {
       <div>
         <h1 className="font-headline text-headline-lg text-main-text">Create Event Wizard</h1>
         <p className="font-body text-body-md text-muted-text">
-          Events are stored in MongoDB with automatic 40-seat interactive maps and submitted to the Admin Approval Queue.
+          Configure event details, ticket tiers &amp; venue information, then submit for Admin Approval.
         </p>
       </div>
 

@@ -19,11 +19,14 @@ export function CheckoutPage() {
     )
   );
 
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+
   // Quick OTP login
   const [otpPhone, setOtpPhone] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpMsg, setOtpMsg] = useState('');
+  const [otpError, setOtpError] = useState('');
 
   useEffect(() => {
     if (!cart.event || ticketCount === 0) {
@@ -41,21 +44,32 @@ export function CheckoutPage() {
   }, [user]);
 
   const sendOtp = async () => {
-    const res = await apiFetch<{ message: string; demoOtp: string }>('/auth/otp-request', {
-      method: 'POST',
-      body: JSON.stringify({ phone: otpPhone }),
-    });
-    setOtpSent(true);
-    setOtpMsg(`${res.message} (Demo OTP: ${res.demoOtp})`);
+    setOtpError('');
+    setOtpMsg('');
+    try {
+      const res = await apiFetch<{ message: string }>('/auth/otp-request', {
+        method: 'POST',
+        body: JSON.stringify({ phone: otpPhone }),
+      });
+      setOtpSent(true);
+      setOtpMsg(res.message);
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : 'Unable to send OTP');
+    }
   };
 
   const verifyOtp = async () => {
-    const res = await apiFetch<{ token: string; user: any }>('/auth/otp-verify', {
-      method: 'POST',
-      body: JSON.stringify({ phone: otpPhone, otp: otpCode }),
-    });
-    loginWithToken(res.token, res.user);
-    setOtpMsg('Signed in with OTP!');
+    setOtpError('');
+    try {
+      const res = await apiFetch<{ token: string; user: any }>('/auth/otp-verify', {
+        method: 'POST',
+        body: JSON.stringify({ phone: otpPhone, otp: otpCode }),
+      });
+      loginWithToken(res.token, res.user);
+      setOtpMsg('Signed in with OTP!');
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : 'Invalid OTP');
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -102,7 +116,7 @@ export function CheckoutPage() {
                   type="tel"
                   value={otpPhone}
                   onChange={(e) => setOtpPhone(e.target.value)}
-                  placeholder="+91 98401 22456"
+                  placeholder="+91 10-digit mobile number"
                   className="h-[48px] px-sm rounded-md border border-border-line flex-1 min-w-[200px]"
                 />
                 {!otpSent ? (
@@ -119,7 +133,7 @@ export function CheckoutPage() {
                       type="text"
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="123456"
+                      placeholder="6-digit OTP"
                       className="h-[48px] px-sm rounded-md border border-border-line w-28"
                     />
                     <button
@@ -133,6 +147,7 @@ export function CheckoutPage() {
                 )}
               </div>
               {otpMsg && <p className="font-label text-label-sm text-electric-purple">{otpMsg}</p>}
+              {otpError && <p className="font-label text-label-sm text-error">{otpError}</p>}
             </section>
           )}
 
@@ -170,7 +185,7 @@ export function CheckoutPage() {
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Aarav Sharma"
+                  placeholder="Enter full name"
                   className="h-[52px] px-sm rounded-md border border-border-line"
                 />
               </label>
@@ -181,7 +196,7 @@ export function CheckoutPage() {
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98401 22456"
+                  placeholder="+91 10-digit mobile number"
                   className="h-[52px] px-sm rounded-md border border-border-line"
                 />
               </label>
@@ -192,7 +207,7 @@ export function CheckoutPage() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="aarav@eventghuru.in"
+                  placeholder="you@example.com"
                   className="h-[52px] px-sm rounded-md border border-border-line"
                 />
               </label>
@@ -239,9 +254,35 @@ export function CheckoutPage() {
               </span>
             </label>
 
+            <label className="flex items-start gap-xs p-sm rounded-md bg-page-bg border border-border-line cursor-pointer">
+              <input
+                required
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-1 rounded text-electric-purple"
+              />
+              <span className="font-body text-label-md text-main-text">
+                I agree to the{' '}
+                <a href="/terms" target="_blank" rel="noreferrer" className="text-electric-purple underline">
+                  Terms of Service
+                </a>
+                ,{' '}
+                <a href="/privacy" target="_blank" rel="noreferrer" className="text-electric-purple underline">
+                  Privacy Policy
+                </a>
+                , and{' '}
+                <a href="/refund-policy" target="_blank" rel="noreferrer" className="text-electric-purple underline">
+                  Refund &amp; Cancellation Policy
+                </a>
+                .
+              </span>
+            </label>
+
             <button
               type="submit"
-              className="w-full min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg hover:brightness-95"
+              disabled={!acceptedTerms}
+              className="w-full min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg hover:brightness-95 disabled:opacity-50"
             >
               Continue to Payment • {formatInrRaw(totalInr)}
             </button>
