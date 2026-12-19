@@ -505,7 +505,35 @@ test('Vercel api/index.mjs rewrite handler routes /api/events/meta, /api/auth/lo
     // 4. GET /api/index?__path=events&city=Chennai&sort=popular preserves query params and reaches eventRoutes / (not 404)
     const rEvents = await fetch(`${gwUrl}/api/index?__path=events&city=Chennai&sort=popular`);
     assert.notEqual(rEvents.status, 404);
+    assert.equal(rEvents.status, 503);
+    const eventsErr = await rEvents.json();
+    assert.match(eventsErr.error, /MongoDB|Database/i);
+    assert.doesNotMatch(eventsErr.error, /buffering timed out/i);
   } finally {
     await new Promise((r) => gwServer.close(r));
+  }
+});
+
+test('MongoDB serverless utility: redacts credentials, detects missing MONGODB_URI on VERCEL=1, and caches cleanly', async () => {
+  const { sanitizeMongoError, connectMongo, getLastMongoError } = await import(
+    '../dist/config/mongo.js'
+  );
+  const redacted = sanitizeMongoError(
+    new Error('Failed mongodb+srv://adminUser:SuperSecret123@cluster0.xyz.mongodb.net/event_ghuru')
+  );
+  assert.doesNotMatch(redacted, /SuperSecret123/);
+  assert.match(redacted, /\*\*\*:\*\*\*@cluster0/);
+
+  const prevVercel = process.env.VERCEL;
+  const prevUri = process.env.MONGODB_URI;
+  process.env.VERCEL = '1';
+  delete process.env.MONGODB_URI;
+  try {
+    await assert.rejects(() => connectMongo(), /MONGODB_URI environment variable is missing/i);
+    assert.match(getLastMongoError() || '', /MONGODB_URI environment variable is missing/i);
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+    if (prevUri !== undefined) process.env.MONGODB_URI = prevUri;
   }
 });

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import mongoose from 'mongoose';
+import { getLastMongoError } from '../config/mongo.js';
 import { prisma } from '../config/postgres.js';
 import { HealthSnapshotModel } from '../models/mongo/HealthSnapshot.js';
 import { PlatformConfigModel } from '../models/mongo/PlatformConfig.js';
@@ -147,7 +148,10 @@ export async function checkSystemHealth(): Promise<SystemHealthReport> {
       mongoStatus = 'CONNECTED';
       mongoDetail = `Mongoose ping OK (${mongoLatency} ms)`;
     } else {
-      mongoDetail = `readyState=${mongoose.connection.readyState}`;
+      const lastErr = getLastMongoError();
+      mongoDetail = lastErr
+        ? `readyState=${mongoose.connection.readyState} (${lastErr})`
+        : `readyState=${mongoose.connection.readyState}`;
     }
   } catch (err) {
     mongoDetail = err instanceof Error ? err.message : 'Ping failed';

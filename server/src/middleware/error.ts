@@ -1,18 +1,22 @@
 import type { Request, Response, NextFunction } from 'express';
+import { getLastMongoError, sanitizeMongoError } from '../config/mongo.js';
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
-  console.error('[API Error]', err);
-  const rawMessage = err instanceof Error ? err.message : 'Internal server error';
+  const safeRaw = sanitizeMongoError(err);
+  console.error('[API Error]', safeRaw);
   const isDbInitError =
     (err as { name?: string })?.name === 'PrismaClientInitializationError' ||
-    /Can't reach database server|MongooseServerSelectionError|buffering timed out|ECONNREFUSED/i.test(
-      rawMessage
+    /Can't reach database server|MongooseServerSelectionError|Client must be connected|before initial connection is complete|bufferCommands|buffering timed out|ECONNREFUSED|MONGODB_URI/i.test(
+      safeRaw
     );
+  const lastMongo = getLastMongoError();
   const message = isDbInitError
-    ? 'Database service unavailable. Verify DATABASE_URL / MONGODB_URI and database network access.'
-    : rawMessage;
+    ? lastMongo && /Client must be connected|before initial connection|bufferCommands|Mongo|ECONNREFUSED|buffering/i.test(safeRaw)
+      ? `MongoDB unavailable: ${lastMongo}`
+      : 'Database service unavailable. Verify DATABASE_URL / MONGODB_URI and database network access.'
+    : safeRaw;
   const status =
     (err as { status?: number })?.status ||
-    (rawMessage.includes('CORS') ? 403 : isDbInitError ? 503 : 500);
+    (safeRaw.includes('CORS') ? 403 : isDbInitError ? 503 : 500);
   res.status(status).json({ error: message });
 }

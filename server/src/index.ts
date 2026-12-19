@@ -3,7 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { env } from './config/env.js';
-import { connectMongo } from './config/mongo.js';
+import { connectMongo, getLastMongoError } from './config/mongo.js';
 import { prisma } from './config/postgres.js';
 import { errorHandler } from './middleware/error.js';
 import { checkSystemHealth } from './services/healthService.js';
@@ -116,6 +116,7 @@ export function createApp() {
       service: 'event-ghuru-api',
       postgres: pg?.status.toLowerCase() ?? 'disconnected',
       mongodb: mongo?.status.toLowerCase() ?? 'disconnected',
+      mongoDetail: mongo?.status !== 'CONNECTED' ? getLastMongoError() || mongo?.detail : undefined,
       envConfigured: {
         databaseUrl: Boolean(process.env.DATABASE_URL),
         mongoUri: Boolean(process.env.MONGODB_URI),

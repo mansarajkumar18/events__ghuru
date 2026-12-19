@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { connectMongo, getLastMongoError } from '../config/mongo.js';
 import { EventModel } from '../models/mongo/Event.js';
 import { SeatReservationModel } from '../models/mongo/SeatReservation.js';
 import { ReviewModel } from '../models/mongo/Review.js';
@@ -7,6 +8,22 @@ import { AnalyticsEventModel } from '../models/mongo/AnalyticsEvent.js';
 import { isBannerScheduledActive } from '../services/settingsService.js';
 
 const router = Router();
+
+router.use(async (_req, res, next) => {
+  if (process.env.NODE_ENV === 'test') {
+    next();
+    return;
+  }
+  try {
+    await connectMongo();
+    next();
+  } catch (err) {
+    res.status(503).json({
+      error: `MongoDB connection unavailable: ${getLastMongoError() || (err instanceof Error ? err.message : 'Connection failed')}`,
+      code: 'MONGODB_UNAVAILABLE',
+    });
+  }
+});
 
 router.get('/meta', async (req, res, next) => {
   try {
