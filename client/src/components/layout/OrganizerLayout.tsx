@@ -106,7 +106,7 @@ export function OrganizerLayout({ children }: { children: React.ReactNode }) {
             </Link>
             <Link
               to="/organizer/create-event"
-              className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-micro"
+              className="min-h-[44px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-lg inline-flex items-center gap-micro hover:brightness-110 transition"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>
               Create Event

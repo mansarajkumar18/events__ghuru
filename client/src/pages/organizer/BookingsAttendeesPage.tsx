@@ -70,7 +70,7 @@ export function BookingsAttendeesPage() {
           />
           <button
             type="submit"
-            className="md:col-span-2 min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-md"
+            className="md:col-span-2 min-h-[48px] rounded-md bg-electric-purple text-card-surface font-label text-label-md hover:brightness-110 transition"
           >
             Send Update
           </button>

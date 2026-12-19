@@ -3,20 +3,13 @@ import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/postgres.js';
 
-const IMG_CONCERT =
-  'https://lh3.googleusercontent.com/aida/ALJJyrDAQJr3o7NnYFjXUUQ4p7bD-3WeX80Z5_9Ili1PXwK4zwwbTDC8CQeGBBVnSqVkvm0XTC_LDUpGrDzl8wrDi56uvlIGE7a3KmyIoSkRInnCc6ESyPunj0ULEU1WiyNPwWtVMMJU7DeDFHFQYF7wO85C6dFKK36fhPnyNAkLmIrVzY8x7k7gnavKhTAbwoi7bVFA2esHjFbWqNs3-YHxT_9LKkl5TH3KA8-ecXgOMCjvgnBvxqdRAnAC';
-const IMG_COMEDY =
-  'https://lh3.googleusercontent.com/aida/ALJJyrDNp1NITsmgVCVr9u2ejoN3tX2QptK1EgeMONGaivzgHPBcsoRVCSHgTTSHY_uLoB4EP0Z0bc-ZPwa5rdhitkgNCZfXLhVRbLONgFGTKyzKEAlIm5H7nVM0qSeuIY9G692PfXXkeQBAGN6yly9ZIbRkMXqCEAAgpWg22oFDT4AFkf44ocdIHe2Fe2qx0fk936XkmCYeegTAX8GLWYSD0jd1B6Xw-r2JZeFs-3NTmrSGCaCWCOxVcA';
-const IMG_FOOD =
-  'https://lh3.googleusercontent.com/aida/ALJJyrCoVAE4_oHDYw3ZpOfzDA9A_N09Mh7PajCHyG3Wdv7FGZftEV6btczZtgOi8xCiQIunsLRPcALA0G2mnkRlBViyppbkAvvnjVTaU_Ff9iFB0Thgtiflhxdx20oQ3OhMxRkPSOg6pfnlxfKn_nX0qcs_U2XpkWr1MdUMQMC_Crr2Jts6IYEERRJDq-R2mpT6PiXIjCJ26GL6cpCwomWCar1LmlJ4CApyitRfJ8y3r4WavC8Ezh5H5ZlIet0';
-const IMG_SPORTS =
-  'https://lh3.googleusercontent.com/aida/ALJJyrBtSXZ2_WFLsvlvZfEqvxZZtIGbiAJd2Cu5cue6KsFIxLjwj-7i5I3Yj5wWqtiHQUmxgdoWeGYh6tTMJcX1aFF0eMw01Oe7JEC12ZAo576dzQS4nD9rQNqolNOLgaPRv7YZ05MYkX88yLJT8C5csK-o_iWTK2LInqbis-xjCYC1m6PEArgbD4TxSSCqd1FPRn4iake9p-t65GEe22MNOWBUTL-O6StFe9lgxwmrZeii-o1vD6zx2w';
-const IMG_WORKSHOP =
-  'https://lh3.googleusercontent.com/aida/ALJJyrB_VfkSHwwf8PdvHdccnftjmiRmC2JCvjpK6o7R0-oEa0mGXu9oisGKxjH7xgz16SD3LSZd4S0pr6kBS8UZTWUQmwHeUnd1DSqjSq-gzLEa2dIcy9ttB3p0J8mhsntm5G4GXsPpMrRUuvdtVuEdf6fnemZUbV6UjVju0L9EFlcHAIIUNdnmPvRpXuk8eAtqr_YhLA-ZngLlytgI9NOUdljgXQsJzCzYi-dHcFy_54cxuCBNDdI';
-const IMG_TECH =
-  'https://lh3.googleusercontent.com/aida/ALJJyrDuVXHtYwtmE4iG1-IFBSV_KNj5X6tku5Hj7Ch9clVMVRdenNylULcyUCxpe8i6MBHJVJHsQcmaG0w49u2Pqc1PDO98ZTwUVcbufIQ2KJq4mL9v5JxzFodmjNSrell33XHa6rjX-P_jUZhTdYtW89nMK_x29YnaCMgsHUd247FE3RZHBFAhji26RunFPkv3vXy1fc15ySk4iCCtC1vL971lISZUliVhiCtTH_ZDsV-eWQBRFZ6vgTB83w';
-const IMG_INDIE =
-  'https://lh3.googleusercontent.com/aida/ALJJyrALwH6vPvbqeMVDMBDWbZxP3vAD7RxaSi3px4Dj_O-kud2Y_kHjcyBWfQF9JOKwZ0RtlBMwidXPN9Dq5HtJHw9_mki5-L-WhCRAo2Cea4A5m7EkWNeJttlhHux-jnjgu0w994kXTPM0nlXJP92oLUHwHxxZLV2Lf0HKwxhAmHdJdDgG8h--nfwrt5EmlgJOcnpt5xpPAx1Wk1kD8nzloHiq5-7eiKGaFsOkWdVyB_Dhu5w3x8k-WvEo';
+const IMG_CONCERT = '/media/events/concerts.jpg';
+const IMG_COMEDY = '/media/events/comedy.jpg';
+const IMG_FOOD = '/media/events/food.jpg';
+const IMG_SPORTS = '/media/events/sports.jpg';
+const IMG_WORKSHOP = '/media/events/workshop.jpg';
+const IMG_TECH = '/media/events/tech.jpg';
+const IMG_INDIE = '/media/events/indie.jpg';
 
 async function seed() {
   console.log('Connecting to Neon PostgreSQL...');

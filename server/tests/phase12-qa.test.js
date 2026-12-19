@@ -571,3 +571,45 @@ test('Phase 1 Security & Auth Guards: organizer routes block guests & USER role;
   const otpBody = await otpRes.json();
   assert.equal(otpBody.demoOtp, undefined);
 });
+
+test('Phase 2 Media Pipeline: organizer media upload enforces RBAC + MIME/size validation', async () => {
+  // Guest blocked -> 401
+  const guestRes = await fetch(`${baseUrl}/api/organizer/media/upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataBase64: 'data:image/jpeg;base64,AA==' }),
+  });
+  assert.equal(guestRes.status, 401);
+
+  // Customer USER blocked -> 403
+  const customerToken = signToken({
+    id: 'cust-media-1',
+    email: 'cust@example.com',
+    name: 'Customer',
+    role: 'USER',
+  });
+  const userRes = await fetch(`${baseUrl}/api/organizer/media/upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}` },
+    body: JSON.stringify({ dataBase64: 'data:image/jpeg;base64,AA==' }),
+  });
+  assert.equal(userRes.status, 403);
+
+  // Organizer with invalid MIME/data -> 400
+  const orgToken = signToken({
+    id: 'org-media-1',
+    email: 'org@example.com',
+    name: 'Organizer',
+    role: 'ORGANIZER',
+  });
+  const badMimeRes = await fetch(`${baseUrl}/api/organizer/media/upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${orgToken}` },
+    body: JSON.stringify({ mimeType: 'image/svg+xml', dataBase64: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }),
+  });
+  assert.equal(badMimeRes.status, 400);
+
+  // Missing media asset returns 404 or 503 cleanly (never 500)
+  const missingMedia = await fetch(`${baseUrl}/api/events/media/nonexistent-id-123`);
+  assert.ok([404, 503].includes(missingMedia.status));
+});

@@ -5,6 +5,7 @@ import type { BookingRecord, EventDoc } from '../../types';
 import { QrCodeSvg } from '../../components/ui/QrCodeSvg';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
+import { EventImage } from '../../components/ui/EventImage';
 
 export function DigitalTicketPage() {
   const { bookingCode } = useParams();
@@ -34,7 +35,14 @@ export function DigitalTicketPage() {
       <div className="bg-deep-navy text-card-surface rounded-xl overflow-hidden shadow-2xl border border-navy-surface">
         {event && (
           <div className="relative h-44 w-full">
-            <img src={event.coverImage} alt={booking.eventTitle} className="w-full h-full object-cover" />
+            <EventImage
+              src={event.coverImage}
+              alt={booking.eventTitle}
+              category={event.category}
+              eager
+              aspectClass="h-44"
+              className="w-full"
+            />
             <div className="absolute inset-0 bg-gradient-to-t from-deep-navy via-deep-navy/40 to-transparent" />
             <div className="absolute bottom-sm left-md right-md">
               <span className="px-xs py-micro rounded-full bg-electric-purple font-label text-label-sm uppercase">

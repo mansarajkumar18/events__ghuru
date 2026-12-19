@@ -107,7 +107,7 @@ export function ReviewsRatingsPage() {
             </label>
             <button
               type="submit"
-              className="min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg"
+              className="min-h-[48px] rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
             >
               Publish Review
             </button>

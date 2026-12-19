@@ -105,33 +105,33 @@ export function RefundsPayoutsPage() {
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-xs">
-            <div className="p-s rounded bg-page-bg">
+            <div className="p-sm rounded bg-page-bg">
               <span className="text-muted-text block">Eligible Ticket Sales</span>
               <strong className="text-sm">{formatInrRaw(payable.eligibleGrossSalesInr)}</strong>
             </div>
-            <div className="p-s rounded bg-page-bg">
+            <div className="p-sm rounded bg-page-bg">
               <span className="text-muted-text block">Commission</span>
               <strong className="text-sm">-{formatInrRaw(payable.eligibleCommissionInr)}</strong>
             </div>
-            <div className="p-s rounded bg-page-bg">
+            <div className="p-sm rounded bg-page-bg">
               <span className="text-muted-text block">GST ({payable.policy.gstOnCommissionPercent}%)</span>
               <strong className="text-sm">-{formatInrRaw(payable.gstOnCommissionInr)}</strong>
             </div>
-            <div className="p-s rounded bg-page-bg">
+            <div className="p-sm rounded bg-page-bg">
               <span className="text-muted-text block">TDS ({payable.policy.tdsPercent}%)</span>
               <strong className="text-sm">-{formatInrRaw(payable.tdsInr)}</strong>
             </div>
-            <div className="p-s rounded bg-page-bg">
+            <div className="p-sm rounded bg-page-bg">
               <span className="text-muted-text block">Refunds &amp; Disputes</span>
               <strong className="text-sm text-error">
                 -{formatInrRaw(payable.refundClawbacksInr + payable.disputeHoldInr)}
               </strong>
             </div>
-            <div className="p-s rounded bg-page-bg">
+            <div className="p-sm rounded bg-page-bg">
               <span className="text-muted-text block">Already Settled</span>
               <strong className="text-sm">-{formatInrRaw(payable.priorPaidOrProcessingInr)}</strong>
             </div>
-            <div className="p-s rounded bg-purple-light/50 border border-electric-purple/30">
+            <div className="p-sm rounded bg-purple-light/50 border border-electric-purple/30">
               <span className="text-electric-purple block font-semibold">Net Payable</span>
               <strong className="text-base text-electric-purple">
                 {formatInrRaw(payable.netPayableInr)}

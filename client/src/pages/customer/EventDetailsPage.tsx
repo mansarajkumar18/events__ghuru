@@ -5,6 +5,7 @@ import type { EventDoc, ReviewDoc } from '../../types';
 import { formatInr } from '../../lib/format';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 import { StatusPill } from '../../components/ui/StatusPill';
+import { EventImage } from '../../components/ui/EventImage';
 
 export function EventDetailsPage() {
   const { idOrSlug } = useParams();
@@ -104,7 +105,9 @@ export function EventDetailsPage() {
                     className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-xs hover:brightness-95"
                   >
                     <span className="material-symbols-outlined text-[20px]" aria-hidden="true">confirmation_number</span>
-                    Book Tickets • From {formatInr(event.minPriceInr)}
+                    {(event.minAllInPriceInr ?? event.minPriceInr) === 0
+                      ? 'Book Free Pass'
+                      : `Book Tickets • From ${formatInr(event.minAllInPriceInr ?? event.minPriceInr)}`}
                   </Link>
                   <Link
                     to={`/events/${event.slug}/tickets`}
@@ -116,12 +119,20 @@ export function EventDetailsPage() {
               )}
             </div>
             <p className="font-label text-label-sm text-purple-light">
-              Instant QR ticket • All-in convenience fee &amp; GST shown clearly before payment
+              {(event.minAllInPriceInr ?? event.minPriceInr) > 0
+                ? 'All-in starting price incl. fees & GST • Instant QR ticket'
+                : 'Instant QR ticket • Free entry pass'}
             </p>
           </div>
 
-          <div className="lg:col-span-5 aspect-[16/10] rounded-lg overflow-hidden border border-card-surface/15 shadow-2xl">
-            <img src={event.coverImage} alt={event.title} className="w-full h-full object-cover" />
+          <div className="lg:col-span-5 rounded-lg overflow-hidden border border-card-surface/15 shadow-2xl">
+            <EventImage
+              src={event.coverImage}
+              alt={event.title}
+              category={event.category}
+              eager
+              sizes="(min-width: 1024px) 42vw, 100vw"
+            />
           </div>
         </div>
       </section>

@@ -71,7 +71,7 @@ export function OrganizerDashboardPage() {
       {error && (
         <div className="bg-card-surface border border-warning/40 rounded-lg p-md flex items-center justify-between">
           <p className="font-label text-label-md text-main-text">{error}</p>
-          <Link to="/login" className="min-h-[40px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-md inline-flex items-center">
+          <Link to="/login" className="min-h-[44px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center hover:brightness-110 transition">
             Login as Organizer
           </Link>
         </div>
@@ -166,7 +166,7 @@ export function OrganizerDashboardPage() {
           </div>
           <Link
             to="/organizer/payouts"
-            className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-md inline-flex items-center justify-center"
+            className="min-h-[44px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center justify-center hover:brightness-110 transition"
           >
             View Payout Ledger
           </Link>

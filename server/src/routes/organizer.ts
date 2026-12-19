@@ -357,6 +357,58 @@ router.get('/dashboard', authenticate, requireRole('ORGANIZER', 'ADMIN'), async 
   }
 });
 
+router.post(
+  '/media/upload',
+  authenticate,
+  requireRole('ORGANIZER', 'ADMIN'),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const { mimeType, dataBase64, width, height, altText } = req.body as {
+        mimeType?: string;
+        dataBase64?: string;
+        width?: number;
+        height?: number;
+        altText?: string;
+      };
+      const allowedTypes = ['image/webp', 'image/jpeg', 'image/png'];
+      if (!mimeType || !allowedTypes.includes(mimeType)) {
+        res.status(400).json({ error: 'Only WebP, JPEG, or PNG images are supported.' });
+        return;
+      }
+      if (!dataBase64 || typeof dataBase64 !== 'string') {
+        res.status(400).json({ error: 'Image data is required.' });
+        return;
+      }
+      const cleanB64 = dataBase64.replace(/^data:[^;]+;base64,/, '');
+      const buf = Buffer.from(cleanB64, 'base64');
+      if (buf.length === 0 || buf.length > 900_000) {
+        res.status(400).json({ error: 'Uploaded image must be non-empty and under 900 KB after resize.' });
+        return;
+      }
+      const asset = await prisma.mediaAsset.create({
+        data: {
+          ownerId: req.user!.id,
+          mimeType,
+          dataBase64: cleanB64,
+          width: Number(width) || 1200,
+          height: Number(height) || 750,
+          altText: altText ? String(altText).trim().slice(0, 200) : '',
+        },
+        select: { id: true, width: true, height: true, altText: true },
+      });
+      res.status(201).json({
+        id: asset.id,
+        url: `/api/events/media/${asset.id}`,
+        width: asset.width,
+        height: asset.height,
+        altText: asset.altText,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const {
@@ -465,7 +517,19 @@ router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
         address: address ? String(address) : `${venueName}, ${city}`,
         coverImage:
           coverImage ||
-          'https://lh3.googleusercontent.com/aida/ALJJyrDAQJr3o7NnYFjXUUQ4p7bD-3WeX80Z5_9Ili1PXwK4zwwbTDC8CQeGBBVnSqVkvm0XTC_LDUpGrDzl8wrDi56uvlIGE7a3KmyIoSkRInnCc6ESyPunj0ULEU1WiyNPwWtVMMJU7DeDFHFQYF7wO85C6dFKK36fhPnyNAkLmIrVzY8x7k7gnavKhTAbwoi7bVFA2esHjFbWqNs3-YHxT_9LKkl5TH3KA8-ecXgOMCjvgnBvxqdRAnAC',
+          (category === 'Comedy'
+            ? '/media/events/comedy.jpg'
+            : category === 'Food Festivals'
+              ? '/media/events/food.jpg'
+              : category === 'Sports'
+                ? '/media/events/sports.jpg'
+                : category === 'Workshops'
+                  ? '/media/events/workshop.jpg'
+                  : category === 'Tech & Meetups'
+                    ? '/media/events/tech.jpg'
+                    : category === 'Arts & Culture'
+                      ? '/media/events/indie.jpg'
+                      : '/media/events/concerts.jpg'),
         dateBadge: dateBadge ? String(dateBadge) : 'SAT • 26 DEC',
         dateDisplay: dateDisplay ? String(dateDisplay) : 'Sat, 26 Dec 2026 • 7:00 PM IST',
         startAt: req.body.startAt ? new Date(req.body.startAt) : null,

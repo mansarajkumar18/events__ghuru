@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { OrganizerLayout } from '../../components/layout/OrganizerLayout';
 import { StatusPill } from '../../components/ui/StatusPill';
+import { Button, INPUT_CLASS } from '../../components/ui/Primitives';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateTime } from '../../lib/format';
@@ -182,17 +183,17 @@ export function OrganizerVerificationPage() {
 
   return (
     <OrganizerLayout>
-      <div className="space-y-l max-w-5xl">
+      <div className="space-y-lg max-w-5xl">
         <div>
-          <h1 className="font-heading text-2xl text-main-text">Organizer KYC & Bank Verification</h1>
-          <p className="text-sm text-muted-text mt-micro">
+          <h1 className="font-headline text-headline-lg text-main-text">Organizer KYC &amp; Bank Verification</h1>
+          <p className="font-body text-body-md text-muted-text mt-micro">
             Verified KYC is required before publishing paid events or receiving payouts
           </p>
         </div>
         {profile && (
-          <div className="bg-card-bg border border-border-line rounded-card p-m flex flex-wrap items-center justify-between gap-s">
+          <div className="bg-card-surface border border-border-line rounded-lg p-md flex flex-wrap items-center justify-between gap-sm">
             <div>
-              <p className="text-xs font-label uppercase text-muted-text">Overall KYC Status</p>
+              <p className="font-label text-label-sm uppercase text-muted-text">Overall KYC Status</p>
               <div className="flex items-center gap-xs mt-micro">
                 <StatusPill
                   label={profile.kycStatus}
@@ -204,11 +205,11 @@ export function OrganizerVerificationPage() {
                         : 'error'
                   }
                 />
-                {profile.kycNotes && <span className="text-xs text-muted-text">{profile.kycNotes}</span>}
+                {profile.kycNotes && <span className="font-body text-label-md text-muted-text">{profile.kycNotes}</span>}
               </div>
             </div>
             {profile.payoutHoldUntil && new Date(profile.payoutHoldUntil).getTime() > Date.now() && (
-              <div className="text-xs text-error bg-error/10 px-s py-xs rounded">
+              <div className="font-label text-label-sm text-error bg-error/10 px-sm py-xs rounded-md">
                 48h bank-change payout hold active until {formatDateTime(profile.payoutHoldUntil)}
               </div>
             )}
@@ -216,123 +217,119 @@ export function OrganizerVerificationPage() {
         )}
 
         {message && (
-          <div className="p-s rounded-card bg-success/15 text-main-text text-sm">{message}</div>
+          <div className="p-sm rounded-lg bg-success/15 text-main-text font-body text-body-md">{message}</div>
         )}
-        {error && <div className="p-s rounded-card bg-error/15 text-error text-sm">{error}</div>}
+        {error && <div className="p-sm rounded-lg bg-error/15 text-error font-body text-body-md">{error}</div>}
 
         <form
           onSubmit={handleSubmitProfile}
-          className="bg-card-bg border border-border-line rounded-card p-l space-y-m"
+          className="bg-card-surface border border-border-line rounded-lg p-lg space-y-md"
         >
-          <h2 className="font-heading text-lg text-main-text">Business & Payout Bank Profile</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-m">
+          <h2 className="font-headline text-title-md text-main-text">Business &amp; Payout Bank Profile</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-md">
             <label className="text-sm">
-              <span className="block font-medium mb-micro">Brand Name *</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">Brand Name *</span>
               <input
                 required
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">Legal Entity Name *</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">Legal Entity Name *</span>
               <input
                 required
                 value={legalName}
                 onChange={(e) => setLegalName(e.target.value)}
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">Primary City</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">Primary City</span>
               <input
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">Registered Address</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">Registered Address</span>
               <input
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">PAN Number</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">PAN Number</span>
               <input
                 value={pan}
                 onChange={(e) => setPan(e.target.value.toUpperCase())}
                 placeholder="10-character PAN"
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">GSTIN (if applicable)</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">GSTIN (if applicable)</span>
               <input
                 value={gstin}
                 onChange={(e) => setGstin(e.target.value.toUpperCase())}
                 placeholder="15-character GSTIN"
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">Bank Name</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">Bank Name</span>
               <input
                 value={bankName}
                 onChange={(e) => setBankName(e.target.value)}
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">Account Holder Name</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">Account Holder Name</span>
               <input
                 value={bankHolderName}
                 onChange={(e) => setBankHolderName(e.target.value)}
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">
+              <span className="block font-label text-label-md text-main-text mb-micro">
                 Bank Account Number {profile?.bankAccountLast4 ? `(current ••••${profile.bankAccountLast4})` : ''}
               </span>
               <input
                 value={bankAccountNumber}
                 onChange={(e) => setBankAccountNumber(e.target.value)}
                 placeholder="Enter full account number to set or update"
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
             <label className="text-sm">
-              <span className="block font-medium mb-micro">IFSC Code</span>
+              <span className="block font-label text-label-md text-main-text mb-micro">IFSC Code</span>
               <input
                 value={ifsc}
                 onChange={(e) => setIfsc(e.target.value.toUpperCase())}
                 placeholder="11-character IFSC"
-                className="w-full h-11 px-s rounded border border-border-line bg-page-bg"
+                className={INPUT_CLASS}
               />
             </label>
           </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-l py-s rounded-pill bg-electric-purple text-white font-label text-label-sm disabled:opacity-50"
-          >
+          <Button type="submit" variant="primary" size="md" disabled={saving}>
             {saving ? 'Saving...' : 'Save & Submit KYC Profile'}
-          </button>
+          </Button>
         </form>
 
         {/* Per-Document Status + Re-upload Workbench */}
-        <div className="bg-card-bg border border-border-line rounded-card p-l space-y-m">
-          <h2 className="font-heading text-lg text-main-text">Verification Documents Checklist</h2>
+        <div className="bg-card-surface border border-border-line rounded-lg p-lg space-y-md">
+          <h2 className="font-headline text-title-md text-main-text">Verification Documents Checklist</h2>
           {documents.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-s">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-sm">
               {documents.map((doc) => (
-                <div key={doc.id} className="p-s rounded-card border border-border-line bg-page-bg space-y-micro">
+                <div key={doc.id} className="p-sm rounded-lg border border-border-line bg-page-bg space-y-micro">
                   <div className="flex items-center justify-between gap-xs">
-                    <span className="font-semibold text-sm text-main-text">{doc.label}</span>
+                    <span className="font-title text-label-lg text-main-text">{doc.label}</span>
                     <StatusPill
                       label={doc.status}
                       tone={
@@ -344,11 +341,11 @@ export function OrganizerVerificationPage() {
                       }
                     />
                   </div>
-                  <p className="text-xs text-muted-text">
+                  <p className="font-body text-label-md text-muted-text">
                     File: {doc.fileName} {doc.documentNumber ? `• Ref: ${doc.documentNumber}` : ''}
                   </p>
                   {doc.rejectionReason && (
-                    <p className="text-xs text-error font-medium">
+                    <p className="font-label text-label-sm text-error">
                       Admin Feedback: {doc.rejectionReason}
                     </p>
                   )}
@@ -356,7 +353,7 @@ export function OrganizerVerificationPage() {
                     <button
                       type="button"
                       onClick={() => setUploadDocType(doc.docType)}
-                      className="text-xs text-electric-purple font-semibold underline"
+                      className="min-h-[36px] font-label text-label-sm text-electric-purple underline"
                     >
                       Select to Re-upload Updated Copy
                     </button>
@@ -366,47 +363,58 @@ export function OrganizerVerificationPage() {
             </div>
           )}
 
-          <form onSubmit={handleUploadDoc} className="pt-s border-t border-border-line space-y-s">
-            <h3 className="font-heading text-sm text-main-text">Upload or Re-upload a KYC Document</h3>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-s">
-              <select
-                value={uploadDocType}
-                onChange={(e) => setUploadDocType(e.target.value)}
-                className="h-10 px-s rounded border border-border-line bg-page-bg text-sm"
-              >
-                {DOC_TYPES.map((dt) => (
-                  <option key={dt.key} value={dt.key}>
-                    {dt.label}
-                  </option>
-                ))}
-              </select>
-              <input
-                value={uploadDocNumber}
-                onChange={(e) => setUploadDocNumber(e.target.value)}
-                placeholder="Document reference / number"
-                className="h-10 px-s rounded border border-border-line bg-page-bg text-sm"
-              />
-              <input
-                type="date"
-                value={uploadExpiresAt}
-                onChange={(e) => setUploadExpiresAt(e.target.value)}
-                aria-label="Document expiry date"
-                className="h-10 px-s rounded border border-border-line bg-page-bg text-sm"
-              />
-              <input
-                type="file"
-                accept="image/*,application/pdf"
-                onChange={handleFileChange}
-                className="text-xs self-center"
-              />
+          <form onSubmit={handleUploadDoc} className="pt-sm border-t border-border-line space-y-sm">
+            <h3 className="font-headline text-title-md text-main-text">Upload or Re-upload a KYC Document</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-sm items-end">
+              <label className="flex flex-col gap-micro">
+                <span className="font-label text-label-sm text-muted-text">Document Type</span>
+                <select
+                  value={uploadDocType}
+                  onChange={(e) => setUploadDocType(e.target.value)}
+                  className={INPUT_CLASS}
+                >
+                  {DOC_TYPES.map((dt) => (
+                    <option key={dt.key} value={dt.key}>
+                      {dt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-micro">
+                <span className="font-label text-label-sm text-muted-text">Reference / Number</span>
+                <input
+                  value={uploadDocNumber}
+                  onChange={(e) => setUploadDocNumber(e.target.value)}
+                  placeholder="Document reference / number"
+                  className={INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-micro">
+                <span className="font-label text-label-sm text-muted-text">Expiry Date (optional)</span>
+                <input
+                  type="date"
+                  value={uploadExpiresAt}
+                  onChange={(e) => setUploadExpiresAt(e.target.value)}
+                  aria-label="Document expiry date"
+                  className={INPUT_CLASS}
+                />
+              </label>
+              <label className="min-h-[44px] px-sm rounded-md border border-dashed border-border-line bg-page-bg hover:border-electric-purple cursor-pointer flex items-center justify-between gap-xs font-label text-label-md text-main-text transition">
+                <span className="inline-flex items-center gap-xs truncate">
+                  <span className="material-symbols-outlined text-[18px] text-electric-purple">upload_file</span>
+                  <span className="truncate">{uploadFileName || 'Choose PDF / Image'}</span>
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  onChange={handleFileChange}
+                  className="sr-only"
+                />
+              </label>
             </div>
-            <button
-              type="submit"
-              disabled={uploading}
-              className="px-m py-micro rounded-pill bg-deep-navy text-white font-label text-label-sm disabled:opacity-50"
-            >
+            <Button type="submit" variant="navy" size="md" disabled={uploading}>
               {uploading ? 'Uploading...' : 'Upload Document'}
-            </button>
+            </Button>
           </form>
         </div>
       </div>

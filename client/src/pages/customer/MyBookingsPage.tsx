@@ -6,6 +6,7 @@ import type { BookingRecord } from '../../types';
 import { formatInrRaw } from '../../lib/format';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { CardSkeleton, EmptyState, ErrorRetry } from '../../components/ui/StateViews';
+import { EventImage } from '../../components/ui/EventImage';
 
 export function MyBookingsPage() {
   const { user } = useAuth();
@@ -98,11 +99,13 @@ export function MyBookingsPage() {
             >
               <div className="flex items-start gap-md">
                 {b.event?.coverImage && (
-                  <img
-                    src={b.event.coverImage}
-                    alt={b.eventTitle}
-                    className="w-24 h-20 rounded-md object-cover shrink-0 hidden sm:block"
-                  />
+                  <div className="w-24 rounded-md overflow-hidden shrink-0 hidden sm:block">
+                    <EventImage
+                      src={b.event.coverImage}
+                      alt={b.eventTitle}
+                      sizes="96px"
+                    />
+                  </div>
                 )}
                 <div className="flex flex-col gap-micro">
                   <div className="flex flex-wrap items-center gap-xs">

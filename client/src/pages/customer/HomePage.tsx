@@ -5,6 +5,7 @@ import { useCity, CITIES } from '../../context/CityContext';
 import { useAuth } from '../../context/AuthContext';
 import type { EventDoc } from '../../types';
 import { EventCard } from '../../components/ui/EventCard';
+import { EventImage } from '../../components/ui/EventImage';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 import { formatInr } from '../../lib/format';
 
@@ -95,7 +96,15 @@ export function HomePage() {
       <section className="relative bg-gradient-to-br from-deep-navy via-navy-surface to-electric-purple text-card-surface overflow-hidden">
         {featured && (
           <div className="absolute inset-y-0 right-0 w-full lg:w-1/2 opacity-35 lg:opacity-55 pointer-events-none">
-            <img src={featured.coverImage} alt="" className="w-full h-full object-cover" />
+            <EventImage
+              src={featured.coverImage}
+              alt=""
+              category={featured.category}
+              eager
+              sizes="(min-width: 1024px) 50vw, 100vw"
+              aspectClass="h-full"
+              className="w-full h-full"
+            />
             <div className="absolute inset-0 bg-gradient-to-r from-deep-navy via-deep-navy/80 to-transparent" />
           </div>
         )}
@@ -122,7 +131,7 @@ export function HomePage() {
           {/* LARGE WHITE SEARCH CARD */}
           <form
             onSubmit={handleHeroSearch}
-            className="bg-card-surface text-main-text rounded-lg p-xs md:p-sm shadow-[0_8px_30px_rgba(11,16,38,0.24)] grid grid-cols-1 md:grid-cols-12 gap-xs items-center max-w-4xl"
+            className="bg-card-surface text-main-text rounded-lg p-xs md:p-sm shadow-[0_8px_30px_rgba(11,16,38,0.24)] grid grid-cols-1 md:grid-cols-12 gap-xs items-center max-w-5xl"
           >
             <div className="md:col-span-5 flex items-center gap-xs px-sm h-[52px] border-b md:border-b-0 md:border-r border-border-line">
               <span className="material-symbols-outlined text-[20px] text-muted-text">search</span>
@@ -135,8 +144,8 @@ export function HomePage() {
                 className="w-full border-0 bg-transparent text-body-md text-main-text placeholder:text-muted-text focus:outline-none p-0"
               />
             </div>
-            <div className="md:col-span-3 flex items-center gap-xs px-sm h-[52px] border-b md:border-b-0 md:border-r border-border-line">
-              <span className="material-symbols-outlined text-[20px] text-electric-purple">
+            <div className="md:col-span-2 flex items-center gap-xs px-sm h-[52px] border-b md:border-b-0 md:border-r border-border-line">
+              <span className="material-symbols-outlined text-[20px] text-electric-purple shrink-0">
                 location_on
               </span>
               <select
@@ -152,8 +161,8 @@ export function HomePage() {
                 ))}
               </select>
             </div>
-            <div className="md:col-span-2 flex items-center gap-xs px-sm h-[52px]">
-              <span className="material-symbols-outlined text-[20px] text-muted-text">
+            <div className="md:col-span-3 flex items-center gap-xs px-sm h-[52px]">
+              <span className="material-symbols-outlined text-[20px] text-muted-text shrink-0">
                 calendar_today
               </span>
               <select
@@ -171,7 +180,7 @@ export function HomePage() {
             <div className="md:col-span-2">
               <button
                 type="submit"
-                className="w-full min-h-[48px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg hover:brightness-95 transition"
+                className="w-full min-h-[48px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
               >
                 Search
               </button>
@@ -301,7 +310,7 @@ export function HomePage() {
         {featured && (
           <section className="relative rounded-lg overflow-hidden bg-gradient-to-r from-deep-navy via-navy-surface to-electric-purple text-card-surface border border-navy-surface p-lg md:p-xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-center">
             <div className="lg:col-span-7 flex flex-col gap-sm">
-              <span className="px-sm py-micro rounded-full bg-vibrant-orange text-deep-navy font-label text-label-sm uppercase w-fit">
+              <span className="px-sm py-micro rounded-full bg-electric-purple text-card-surface font-label text-label-sm uppercase w-fit">
                 Featured Headliner
               </span>
               <h2 className="font-headline text-headline-lg text-card-surface">
@@ -316,7 +325,9 @@ export function HomePage() {
                   to={`/events/${featured.slug}`}
                   className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center hover:brightness-95"
                 >
-                  Book Tickets • From {formatInr(featured.minPriceInr)}
+                  {(featured.minAllInPriceInr ?? featured.minPriceInr) === 0
+                    ? 'Book Free Pass'
+                    : `Book Tickets • From ${formatInr(featured.minAllInPriceInr ?? featured.minPriceInr)}`}
                 </Link>
                 <Link
                   to={`/events/${featured.slug}/seats`}
@@ -325,12 +336,18 @@ export function HomePage() {
                   Preview Seat Map
                 </Link>
               </div>
+              {(featured.minAllInPriceInr ?? featured.minPriceInr) > 0 && (
+                <p className="font-label text-label-sm text-purple-light/85">
+                  All-in starting price incl. fees &amp; GST
+                </p>
+              )}
             </div>
-            <div className="lg:col-span-5 aspect-[16/10] rounded-lg overflow-hidden border border-card-surface/15">
-              <img
+            <div className="lg:col-span-5 rounded-lg overflow-hidden border border-card-surface/15">
+              <EventImage
                 src={featured.coverImage}
                 alt={featured.title}
-                className="w-full h-full object-cover"
+                category={featured.category}
+                sizes="(min-width: 1024px) 42vw, 100vw"
               />
             </div>
           </section>

@@ -147,7 +147,7 @@ export function TicketPricingPage() {
               onChange={(e) => setNewValue(Number(e.target.value))}
               className="w-24 h-[44px] px-sm rounded-md border border-border-line tabular-nums"
             />
-            <button type="submit" className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-md">
+            <button type="submit" className="min-h-[44px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-md hover:brightness-110 transition">
               Add
             </button>
           </form>

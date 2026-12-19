@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { OrganizerLayout } from '../../components/layout/OrganizerLayout';
 import { apiFetch } from '../../lib/api';
 import { CITIES } from '../../context/CityContext';
+import { ImageUploadCropper } from '../../components/ui/ImageUploadCropper';
 
 const CATEGORIES = ['Concerts', 'Comedy', 'Food Festivals', 'Sports', 'Workshops', 'Tech & Meetups', 'Arts & Culture'];
 
@@ -15,6 +16,8 @@ export function CreateEventWizardPage() {
   const [venueName, setVenueName] = useState('');
   const [dateDisplay, setDateDisplay] = useState('Sat, 26 Dec 2026 • 7:00 PM IST');
   const [description, setDescription] = useState('');
+  const [coverImage, setCoverImage] = useState('');
+  const [coverAlt, setCoverAlt] = useState('');
   const [tierName, setTierName] = useState('General Admission');
   const [tierPrice, setTierPrice] = useState(799);
   const [tierCapacity, setTierCapacity] = useState(250);
@@ -35,6 +38,8 @@ export function CreateEventWizardPage() {
           venueName,
           dateDisplay,
           description,
+          coverImage: coverImage || undefined,
+          coverAlt: coverAlt || undefined,
           publishMode,
           ticketTiers: [
             {
@@ -147,6 +152,15 @@ export function CreateEventWizardPage() {
             />
           </label>
 
+          <ImageUploadCropper
+            value={coverImage}
+            altValue={coverAlt}
+            onChange={(url, alt) => {
+              setCoverImage(url);
+              setCoverAlt(alt);
+            }}
+          />
+
           <div className="border-t border-border-line pt-md grid grid-cols-1 sm:grid-cols-3 gap-sm">
             <label className="flex flex-col gap-micro">
               <span className="font-label text-label-md">Primary Tier Name</span>
@@ -195,6 +209,12 @@ export function CreateEventWizardPage() {
               Full description provided
             </li>
             <li className="flex items-center gap-xs">
+              <span className={`material-symbols-outlined text-[18px] ${coverImage ? 'text-success' : 'text-muted-text'}`}>
+                check_circle
+              </span>
+              16:10 cover photo uploaded ({coverImage ? 'Custom ready' : 'Category default'})
+            </li>
+            <li className="flex items-center gap-xs">
               <span className="material-symbols-outlined text-[18px] text-success">check_circle</span>
               Transparent INR pricing configured
             </li>
@@ -204,7 +224,7 @@ export function CreateEventWizardPage() {
             type="button"
             disabled={submitting}
             onClick={() => handlePublish('SUBMIT')}
-            className="w-full min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg"
+            className="w-full min-h-[48px] rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
           >
             {submitting ? 'Submitting...' : 'Submit for Approval'}
           </button>

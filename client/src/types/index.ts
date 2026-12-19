@@ -88,6 +88,9 @@ export interface EventDoc {
   trending: boolean;
   reasonTag: string;
   minPriceInr: number;
+  minAllInPriceInr?: number;
+  convenienceFeePercent?: number;
+  gstPercent?: number;
   ratingAvg: number;
   ratingCount: number;
   organizerPgId: string;

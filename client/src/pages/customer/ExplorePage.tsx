@@ -243,7 +243,7 @@ export function ExplorePage() {
             <button
               type="button"
               onClick={() => setMobileFiltersOpen(false)}
-              className="w-full min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg"
+              className="w-full min-h-[48px] rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
             >
               Show {events.length} Events
             </button>

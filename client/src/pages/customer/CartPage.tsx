@@ -4,6 +4,7 @@ import { useCart } from '../../context/CartContext';
 import { apiFetch } from '../../lib/api';
 import { formatInr, formatInrRaw } from '../../lib/format';
 import { EmptyState } from '../../components/ui/StateViews';
+import { EventImage } from '../../components/ui/EventImage';
 
 export function CartPage() {
   const { cart, setCart, clearCart, ticketCount, subtotalInr, convenienceFeeInr, gstInr, totalInr } =
@@ -59,11 +60,14 @@ export function CartPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
         <div className="lg:col-span-8 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
           <div className="flex flex-col sm:flex-row gap-md pb-md border-b border-border-line">
-            <img
-              src={cart.event.coverImage}
-              alt={cart.event.title}
-              className="w-28 h-20 rounded-md object-cover shrink-0"
-            />
+            <div className="w-28 rounded-md overflow-hidden shrink-0">
+              <EventImage
+                src={cart.event.coverImage}
+                alt={cart.event.title}
+                category={cart.event.category}
+                sizes="112px"
+              />
+            </div>
             <div>
               <h2 className="font-title text-title-md text-main-text">{cart.event.title}</h2>
               <p className="font-body text-body-md text-muted-text">

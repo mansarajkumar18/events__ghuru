@@ -957,3 +957,17 @@ model SavedView {
   @@index([module])
   @@index([createdById])
 }
+
+model MediaAsset {
+  id         String   @id @default(cuid())
+  ownerId    String
+  mimeType   String
+  dataBase64 String
+  width      Int      @default(1200)
+  height     Int      @default(750)
+  altText    String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([ownerId])
+  @@index([createdAt])
+}

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/postgres.js';
-import { isBannerScheduledActive } from '../services/settingsService.js';
+import { isBannerScheduledActive, computeOrderFeeSnapshot } from '../services/settingsService.js';
 import { asJsonArray, asJsonObject, withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 const router = Router();
@@ -181,11 +181,19 @@ router.get('/', async (req, res, next) => {
     if (sort === 'rating') orderBy = { ratingAvg: 'desc' };
     if (sort === 'newest') orderBy = { createdAt: 'desc' };
 
-    const rawEvents = await prisma.event.findMany({
-      where,
-      orderBy,
-      take: Math.min(Number(limit) || 50, 100),
-    });
+    const [rawEvents, cfg] = await Promise.all([
+      prisma.event.findMany({
+        where,
+        orderBy,
+        take: Math.min(Number(limit) || 50, 100),
+      }),
+      prisma.platformConfig.findUnique({
+        where: { key: 'default' },
+        select: { commissionPercent: true, convenienceFeePercent: true, gstPercent: true },
+      }),
+    ]);
+    const convenienceFeePercent = cfg?.convenienceFeePercent ?? 6.5;
+    const gstPercent = cfg?.gstPercent ?? 18.0;
 
     const eventIds = rawEvents.map((e) => e.id);
     const reviewAggs =
@@ -206,6 +214,15 @@ router.get('/', async (req, res, next) => {
       const remainingCapacity = computeRemainingCapacity(ev.ticketTiers);
       const isEnded = Boolean(ev.startAt && new Date(ev.startAt) <= now);
       const isSoldOut = ev.availabilityStatus === 'SOLD_OUT' || remainingCapacity <= 0;
+      const minAllInPriceInr =
+        ev.minPriceInr > 0
+          ? computeOrderFeeSnapshot({
+              subtotalInr: ev.minPriceInr,
+              commissionPercent: cfg?.commissionPercent ?? 8.0,
+              convenienceFeePercent,
+              gstPercent,
+            }).totalBeforeDiscountInr
+          : 0;
       return {
         ...ev,
         ratingCount: realCount,
@@ -213,6 +230,7 @@ router.get('/', async (req, res, next) => {
         remainingCapacity,
         isEnded,
         isSoldOut,
+        minAllInPriceInr,
       };
     });
 
@@ -291,6 +309,26 @@ router.post('/track', async (req, res, next) => {
   }
 });
 
+router.get('/media/:id', async (req, res, next) => {
+  try {
+    const asset = await prisma.mediaAsset.findUnique({
+      where: { id: String(req.params.id) },
+      select: { mimeType: true, dataBase64: true },
+    });
+    if (!asset) {
+      res.status(404).json({ error: 'Media asset not found' });
+      return;
+    }
+    const cleanB64 = asset.dataBase64.replace(/^data:[^;]+;base64,/, '');
+    const buf = Buffer.from(cleanB64, 'base64');
+    res.setHeader('Content-Type', asset.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(buf);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/:idOrSlug', async (req, res, next) => {
   try {
     const { idOrSlug } = req.params;
@@ -305,11 +343,29 @@ router.get('/:idOrSlug', async (req, res, next) => {
     const event = withMongoId(rawEvent);
 
     const now = new Date();
-    const rawReviews = await prisma.review.findMany({
-      where: { eventId: rawEvent.id, moderationStatus: 'PUBLISHED' },
-      orderBy: { createdAt: 'desc' },
-      take: 20,
-    });
+    const [rawReviews, cfg] = await Promise.all([
+      prisma.review.findMany({
+        where: { eventId: rawEvent.id, moderationStatus: 'PUBLISHED' },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+      prisma.platformConfig.findUnique({
+        where: { key: 'default' },
+        select: { commissionPercent: true, convenienceFeePercent: true, gstPercent: true },
+      }),
+    ]);
+
+    const convenienceFeePercent = cfg?.convenienceFeePercent ?? 6.5;
+    const gstPercent = cfg?.gstPercent ?? 18.0;
+    const minAllInPriceInr =
+      rawEvent.minPriceInr > 0
+        ? computeOrderFeeSnapshot({
+            subtotalInr: rawEvent.minPriceInr,
+            commissionPercent: cfg?.commissionPercent ?? 8.0,
+            convenienceFeePercent,
+            gstPercent,
+          }).totalBeforeDiscountInr
+        : 0;
 
     const reviews = withMongoIds(rawReviews).map((r) => ({
       ...r,
@@ -332,6 +388,9 @@ router.get('/:idOrSlug', async (req, res, next) => {
       remainingCapacity,
       isEnded,
       isSoldOut,
+      minAllInPriceInr,
+      convenienceFeePercent,
+      gstPercent,
     };
 
     const ua = req.header('user-agent') || '';

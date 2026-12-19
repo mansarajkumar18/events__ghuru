@@ -66,7 +66,7 @@ export function SearchResultsPage() {
           </div>
           <button
             type="submit"
-            className="min-h-[52px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg"
+            className="min-h-[52px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
           >
             Search
           </button>

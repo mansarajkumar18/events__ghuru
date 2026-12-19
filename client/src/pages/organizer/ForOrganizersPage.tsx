@@ -84,7 +84,7 @@ export function ForOrganizersPage() {
             {isOrganizerOrAdmin ? (
               <Link
                 to="/organizer/dashboard"
-                className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-xs hover:brightness-95"
+                className="min-h-[48px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg inline-flex items-center gap-xs hover:brightness-110 transition"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   dashboard
@@ -95,7 +95,7 @@ export function ForOrganizersPage() {
               <>
                 <Link
                   to="/register?role=ORGANIZER&returnTo=%2Forganizer%2Fkyc"
-                  className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-xs hover:brightness-95"
+                  className="min-h-[48px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg inline-flex items-center gap-xs hover:brightness-110 transition"
                 >
                   <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                     add_business
