@@ -1035,7 +1035,7 @@ router.get('/:id/seats', async (req, res, next) => {
 
 router.post('/:id/seats/hold', async (req, res, next) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const { sessionId, seatIds, holdToken } = req.body;
     if (!sessionId || !Array.isArray(seatIds) || seatIds.length === 0) {
       res.status(400).json({ error: 'sessionId and seatIds are required' });
@@ -1059,22 +1059,83 @@ router.post('/:id/seats/hold', async (req, res, next) => {
       return;
     }
 
-    const heldUntil = new Date(Date.now() + 10 * 60 * 1000);
+    const uniqueSeatIds = [...new Set(seatIds.map(String))];
+    const callerToken = holdToken ? String(holdToken) : 'guest';
+    const sessStr = String(sessionId);
+    const now = new Date();
+    const heldUntil = new Date(now.getTime() + 10 * 60 * 1000);
+
+    const outcome = await prisma.$transaction(
+      async (tx) => {
+        // 1. Release expired holds and any seats previously held by this caller no longer selected
+        await tx.seatReservation.updateMany({
+          where: {
+            eventId: id,
+            sessionId: sessStr,
+            status: 'HELD',
+            OR: [
+              { heldUntil: { lt: now } },
+              { heldBySession: callerToken, seatId: { notIn: uniqueSeatIds } },
+            ],
+          },
+          data: { status: 'AVAILABLE', heldBySession: null, heldUntil: null },
+        });
+
+        // 2. Conditionally lock requested seats only if AVAILABLE or already HELD by same callerToken
+        const result = await tx.seatReservation.updateMany({
+          where: {
+            eventId: id,
+            sessionId: sessStr,
+            seatId: { in: uniqueSeatIds },
+            OR: [{ status: 'AVAILABLE' }, { status: 'HELD', heldBySession: callerToken }],
+          },
+          data: {
+            status: 'HELD',
+            heldBySession: callerToken,
+            heldUntil,
+          },
+        });
+
+        return result.count;
+      },
+      { maxWait: 10000, timeout: 25000 }
+    );
+
+    if (outcome !== uniqueSeatIds.length) {
+      res.status(409).json({
+        error: 'One or more selected seats are currently held or booked by another attendee.',
+        heldCount: outcome,
+      });
+      return;
+    }
+
+    res.json({ heldCount: outcome, heldUntil, holdToken: callerToken });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/seats/release', async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const { sessionId, holdToken, seatIds } = req.body || {};
+    if (!sessionId || !holdToken) {
+      res.status(400).json({ error: 'sessionId and holdToken are required' });
+      return;
+    }
     const result = await prisma.seatReservation.updateMany({
       where: {
         eventId: id,
         sessionId: String(sessionId),
-        seatId: { in: seatIds.map(String) },
-        status: { in: ['AVAILABLE', 'HELD'] },
-      },
-      data: {
         status: 'HELD',
-        heldBySession: holdToken ? String(holdToken) : 'guest',
-        heldUntil,
+        heldBySession: String(holdToken),
+        ...(Array.isArray(seatIds) && seatIds.length > 0
+          ? { seatId: { in: seatIds.map(String) } }
+          : {}),
       },
+      data: { status: 'AVAILABLE', heldBySession: null, heldUntil: null },
     });
-
-    res.json({ heldCount: result.count, heldUntil });
+    res.json({ releasedCount: result.count });
   } catch (err) {
     next(err);
   }

@@ -5,10 +5,21 @@ import { apiFetch } from '../../lib/api';
 import { formatInr, formatInrRaw } from '../../lib/format';
 import { EmptyState } from '../../components/ui/StateViews';
 import { EventImage } from '../../components/ui/EventImage';
+import { ReservationTimerBanner } from '../../components/ui/ReservationTimerBanner';
 
 export function CartPage() {
-  const { cart, setCart, clearCart, ticketCount, subtotalInr, convenienceFeeInr, gstInr, totalInr } =
-    useCart();
+  const {
+    cart,
+    setCart,
+    clearCart,
+    ticketCount,
+    subtotalInr,
+    feePercent,
+    gstPercent,
+    convenienceFeeInr,
+    gstInr,
+    totalInr,
+  } = useCart();
   const navigate = useNavigate();
   const [promoInput, setPromoInput] = useState(cart.promoCode || '');
   const [promoError, setPromoError] = useState('');
@@ -26,6 +37,59 @@ export function CartPage() {
       </div>
     );
   }
+
+  const updateTierQty = (tierId: string, delta: number) => {
+    const matched = cart.event?.ticketTiers.find((t) => t.tierId === tierId);
+    const maxCap = matched
+      ? Math.min(10, Math.max(0, matched.remaining ?? matched.capacity - matched.sold))
+      : 10;
+    setCart((prev) => ({
+      ...prev,
+      idempotencyKey:
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `ord-${Date.now().toString(36)}`,
+      pendingBookingCode: null,
+      discountInr: 0,
+      promoCode: null,
+      items: prev.items
+        .map((it) =>
+          it.tierId === tierId
+            ? { ...it, quantity: Math.max(0, Math.min(maxCap, it.quantity + delta)) }
+            : it
+        )
+        .filter((it) => it.quantity > 0),
+    }));
+  };
+
+  const removeSeat = (seatId: string) => {
+    if (cart.event?._id && cart.sessionId && cart.holdToken) {
+      apiFetch(`/events/${cart.event._id}/seats/release`, {
+        method: 'POST',
+        body: JSON.stringify({
+          sessionId: cart.sessionId,
+          holdToken: cart.holdToken,
+          seatIds: [seatId],
+        }),
+      }).catch(() => {});
+    }
+    setCart((prev) => ({
+      ...prev,
+      idempotencyKey:
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `ord-${Date.now().toString(36)}`,
+      pendingBookingCode: null,
+      seats: prev.seats.filter((s) => s.seatId !== seatId),
+    }));
+  };
+
+  const removeAddOn = (addOnId: string) => {
+    setCart((prev) => ({
+      ...prev,
+      addOns: prev.addOns.filter((a) => a.addOnId !== addOnId),
+    }));
+  };
 
   const applyPromo = async () => {
     setPromoError('');
@@ -46,11 +110,19 @@ export function CartPage() {
 
   return (
     <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
-      <div className="flex items-center justify-between">
-        <h1 className="font-headline text-headline-lg text-main-text">Your Cart (1 Event)</h1>
+      <ReservationTimerBanner
+        expiresAt={cart.holdExpiresAt}
+        eventSlug={cart.event.slug}
+        onExpired={() => clearCart(true)}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-sm">
+        <h1 className="font-headline text-headline-lg text-main-text">
+          Your Cart ({ticketCount} {ticketCount === 1 ? 'Pass' : 'Passes'})
+        </h1>
         <button
           type="button"
-          onClick={clearCart}
+          onClick={() => clearCart(true)}
           className="font-label text-label-md text-error hover:underline"
         >
           Clear Cart
@@ -79,16 +151,29 @@ export function CartPage() {
           {cart.seats.length > 0 ? (
             <div className="flex flex-col gap-xs">
               <span className="font-label text-label-sm uppercase text-muted-text">
-                Reserved Seats
+                Reserved Seats (10-min Hold)
               </span>
               {cart.seats.map((s) => (
-                <div key={s.seatId} className="flex justify-between py-xs border-b border-border-line/60">
+                <div
+                  key={s.seatId}
+                  className="flex items-center justify-between gap-sm py-xs border-b border-border-line/60"
+                >
                   <span className="font-body text-body-md">
                     {s.tierName} — Seat <strong>{s.seatId}</strong>
                   </span>
-                  <span className="font-price text-price-md tabular-nums">
-                    {formatInrRaw(s.priceInr)}
-                  </span>
+                  <div className="flex items-center gap-sm">
+                    <span className="font-price text-price-md tabular-nums">
+                      {formatInrRaw(s.priceInr)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeSeat(s.seatId)}
+                      aria-label={`Remove seat ${s.seatId}`}
+                      className="text-muted-text hover:text-error inline-flex items-center"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">delete</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -98,13 +183,48 @@ export function CartPage() {
                 Selected Passes
               </span>
               {cart.items.map((item) => (
-                <div key={item.tierId} className="flex justify-between py-xs border-b border-border-line/60">
-                  <span className="font-body text-body-md">
-                    {item.tierName} × {item.quantity}
-                  </span>
-                  <span className="font-price text-price-md tabular-nums">
-                    {formatInr(item.priceInr * item.quantity)}
-                  </span>
+                <div
+                  key={item.tierId}
+                  className="flex flex-wrap items-center justify-between gap-sm py-xs border-b border-border-line/60"
+                >
+                  <div>
+                    <p className="font-body text-body-md text-main-text">{item.tierName}</p>
+                    <p className="font-label text-label-sm text-muted-text tabular-nums">
+                      {formatInr(item.priceInr)} each
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-sm">
+                    <div className="flex items-center gap-xs bg-page-bg border border-border-line rounded-md px-xs py-micro">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${item.tierName}`}
+                        onClick={() => updateTierQty(item.tierId, -1)}
+                        className="w-7 h-7 rounded bg-card-surface border border-border-line font-bold"
+                      >
+                        −
+                      </button>
+                      <span className="w-6 text-center font-price tabular-nums">{item.quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${item.tierName}`}
+                        onClick={() => updateTierQty(item.tierId, 1)}
+                        className="w-7 h-7 rounded bg-deep-navy text-card-surface font-bold"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <span className="font-price text-price-md tabular-nums min-w-[70px] text-right">
+                      {formatInr(item.priceInr * item.quantity)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateTierQty(item.tierId, -item.quantity)}
+                      aria-label={`Remove ${item.tierName}`}
+                      className="text-muted-text hover:text-error inline-flex items-center"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">delete</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -114,11 +234,23 @@ export function CartPage() {
             <div className="flex flex-col gap-xs">
               <span className="font-label text-label-sm uppercase text-muted-text">Add-ons</span>
               {cart.addOns.map((a) => (
-                <div key={a.addOnId} className="flex justify-between py-xs">
-                  <span className="font-body text-body-md">{a.name} × {a.quantity}</span>
-                  <span className="font-price text-price-md tabular-nums">
-                    {formatInrRaw(a.priceInr * a.quantity)}
+                <div key={a.addOnId} className="flex items-center justify-between py-xs">
+                  <span className="font-body text-body-md">
+                    {a.name} × {a.quantity}
                   </span>
+                  <div className="flex items-center gap-sm">
+                    <span className="font-price text-price-md tabular-nums">
+                      {formatInrRaw(a.priceInr * a.quantity)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeAddOn(a.addOnId)}
+                      aria-label={`Remove ${a.name}`}
+                      className="text-muted-text hover:text-error inline-flex items-center"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">delete</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -148,15 +280,17 @@ export function CartPage() {
 
           <div className="flex flex-col gap-xs border-t border-border-line pt-sm text-body-md">
             <div className="flex justify-between">
-              <span className="text-muted-text">Subtotal ({ticketCount} tickets)</span>
+              <span className="text-muted-text">
+                Subtotal ({ticketCount} ticket{ticketCount === 1 ? '' : 's'})
+              </span>
               <span className="font-price tabular-nums">{formatInrRaw(subtotalInr)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-text">Convenience Fee (6.5%)</span>
+              <span className="text-muted-text">Convenience Fee ({feePercent}%)</span>
               <span className="font-price tabular-nums">{formatInrRaw(convenienceFeeInr)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-text">GST (18% on fee)</span>
+              <span className="text-muted-text">GST ({gstPercent}% on fee)</span>
               <span className="font-price tabular-nums">{formatInrRaw(gstInr)}</span>
             </div>
             {cart.discountInr > 0 && (
@@ -178,8 +312,15 @@ export function CartPage() {
           >
             Proceed to Attendee Details
           </button>
-          <Link to={`/events/${cart.event.slug}`} className="text-center font-label text-label-md text-electric-purple hover:underline">
-            Modify selection
+          <Link
+            to={
+              cart.seats.length > 0
+                ? `/events/${cart.event.slug}/seats`
+                : `/events/${cart.event.slug}/tickets`
+            }
+            className="text-center font-label text-label-md text-electric-purple hover:underline"
+          >
+            Add more passes
           </Link>
         </aside>
       </div>

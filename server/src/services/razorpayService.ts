@@ -26,6 +26,87 @@ export function isRazorpayWebhookSecretConfigured(): boolean {
   return Boolean(process.env.RAZORPAY_WEBHOOK_SECRET);
 }
 
+export async function createRazorpayOrder(params: {
+  amountInr: number;
+  receipt: string;
+  notes?: Record<string, string>;
+}): Promise<{
+  configured: boolean;
+  ok: boolean;
+  orderId?: string;
+  keyId?: string;
+  amountPaise: number;
+  error?: string;
+}> {
+  const amountPaise = Math.max(100, Math.round(params.amountInr * 100));
+  if (!isRazorpayConfigured()) {
+    return {
+      configured: false,
+      ok: false,
+      amountPaise,
+      error: 'Razorpay API keys (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured.',
+    };
+  }
+  const auth = Buffer.from(
+    `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`
+  ).toString('base64');
+
+  const res = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${auth}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      amount: amountPaise,
+      currency: 'INR',
+      receipt: params.receipt.slice(0, 40),
+      notes: params.notes || {},
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { description?: string };
+  };
+  if (!res.ok || !data.id) {
+    return {
+      configured: true,
+      ok: false,
+      amountPaise,
+      error: data.error?.description || `Razorpay order creation returned HTTP ${res.status}`,
+    };
+  }
+  return {
+    configured: true,
+    ok: true,
+    orderId: data.id,
+    keyId: process.env.RAZORPAY_KEY_ID,
+    amountPaise,
+  };
+}
+
+export function verifyRazorpayPaymentSignature(params: {
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature: string;
+}): { configured: boolean; verified: boolean } {
+  const secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!secret) {
+    return { configured: false, verified: false };
+  }
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(`${params.razorpayOrderId}|${params.razorpayPaymentId}`)
+    .digest('hex');
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(String(params.razorpaySignature || '').trim(), 'utf8');
+  if (a.length !== b.length) {
+    return { configured: true, verified: false };
+  }
+  return { configured: true, verified: crypto.timingSafeEqual(a, b) };
+}
+
 export function verifyRazorpayWebhookSignature(
   rawBody: string | Buffer,
   signatureHeader?: string

@@ -265,6 +265,9 @@ model Booking {
   attendeesJson     Json          @default("[]")
   addOnsJson        Json          @default("[]")
   splitPayJson      Json?
+  idempotencyKey    String?       @unique
+  sessionId         String?
+  holdToken         String?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 

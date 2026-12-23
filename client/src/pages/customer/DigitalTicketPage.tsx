@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import type { BookingRecord, EventDoc } from '../../types';
+import { downloadEventIcs } from '../../lib/calendar';
 import { QrCodeSvg } from '../../components/ui/QrCodeSvg';
-import { StatusPill } from '../../components/ui/StatusPill';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 import { EventImage } from '../../components/ui/EventImage';
 
@@ -90,10 +90,16 @@ export function DigitalTicketPage() {
                   {ticket.seatLabel ? `• Seat ${ticket.seatLabel}` : ''}
                 </p>
                 <div className="pt-xs">
-                  <StatusPill
-                    label={ticket.status === 'VALID' ? 'Ready for Gate Scan' : ticket.status}
-                    tone={ticket.status === 'VALID' ? 'success' : 'warning'}
-                  />
+                  <span
+                    className={`inline-flex items-center gap-micro px-sm py-micro rounded-full font-label text-label-sm uppercase ${
+                      ticket.status === 'VALID'
+                        ? 'bg-success text-deep-navy'
+                        : 'bg-warning text-deep-navy'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-deep-navy/70" aria-hidden="true" />
+                    {ticket.status === 'VALID' ? 'Ready for Gate Scan' : ticket.status}
+                  </span>
                 </div>
               </div>
             </>
@@ -116,8 +122,16 @@ export function DigitalTicketPage() {
               onClick={() => window.print()}
               className="flex-1 min-h-[44px] px-md rounded-md bg-card-surface text-deep-navy font-label text-label-md inline-flex items-center justify-center gap-xs"
             >
-              <span className="material-symbols-outlined text-[18px]">download</span>
-              Save for Offline Entry
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+              Download / Print Ticket
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadEventIcs(booking, event)}
+              className="min-h-[44px] px-md rounded-md bg-navy-surface border border-card-surface/20 text-card-surface font-label text-label-md inline-flex items-center gap-xs"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">calendar_add_on</span>
+              Add .ics
             </button>
             <Link
               to="/my-bookings"

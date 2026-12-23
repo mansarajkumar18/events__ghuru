@@ -30,10 +30,20 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(getApiUrl(path), {
+  const method = (options.method || 'GET').toUpperCase();
+  let res = await fetch(getApiUrl(path), {
     ...options,
     headers,
   });
+
+  // Safe idempotent single retry on transient 503 (e.g. serverless DB wake-up)
+  if (method === 'GET' && res.status === 503) {
+    await new Promise((r) => setTimeout(r, 900));
+    res = await fetch(getApiUrl(path), {
+      ...options,
+      headers,
+    });
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

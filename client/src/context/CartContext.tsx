@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
+import { apiFetch } from '../lib/api';
 import type { EventDoc } from '../types';
 
 export interface CartTierItem {
@@ -26,6 +27,10 @@ export interface CartState {
   sessionId: string;
   sessionLabel: string;
   sessionDate: string;
+  holdToken: string;
+  holdExpiresAt: number | null;
+  idempotencyKey: string | null;
+  pendingBookingCode: string | null;
   seats: CartSeatItem[];
   items: CartTierItem[];
   addOns: CartAddOnItem[];
@@ -34,9 +39,14 @@ export interface CartState {
   attendeeName: string;
   attendeeEmail: string;
   attendeePhone: string;
-  attendees: Array<{ name: string; email: string; phone: string }>;
-  splitPayEnabled: boolean;
-  splitFriendsCount: number;
+  attendees: Array<{ name: string; email: string; phone: string; seat?: string }>;
+}
+
+function generateClientId(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `eg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 const INITIAL_CART: CartState = {
@@ -44,6 +54,10 @@ const INITIAL_CART: CartState = {
   sessionId: '',
   sessionLabel: '',
   sessionDate: '',
+  holdToken: '',
+  holdExpiresAt: null,
+  idempotencyKey: null,
+  pendingBookingCode: null,
   seats: [],
   items: [],
   addOns: [],
@@ -53,16 +67,17 @@ const INITIAL_CART: CartState = {
   attendeeEmail: '',
   attendeePhone: '',
   attendees: [],
-  splitPayEnabled: false,
-  splitFriendsCount: 2,
 };
 
 interface CartContextValue {
   cart: CartState;
   setCart: React.Dispatch<React.SetStateAction<CartState>>;
-  clearCart: () => void;
+  clearCart: (releaseServerHolds?: boolean) => void;
+  ensureHoldToken: () => string;
   ticketCount: number;
   subtotalInr: number;
+  feePercent: number;
+  gstPercent: number;
   convenienceFeeInr: number;
   gstInr: number;
   totalInr: number;
@@ -74,9 +89,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartState>(() => {
     try {
       const saved = localStorage.getItem('eg_cart');
-      return saved ? { ...INITIAL_CART, ...JSON.parse(saved) } : INITIAL_CART;
+      const parsed = saved ? { ...INITIAL_CART, ...JSON.parse(saved) } : INITIAL_CART;
+      if (!parsed.holdToken) parsed.holdToken = generateClientId();
+      return parsed;
     } catch {
-      return INITIAL_CART;
+      return { ...INITIAL_CART, holdToken: generateClientId() };
     }
   });
 
@@ -88,9 +105,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const clearCart = () => {
+  const ensureHoldToken = (): string => {
+    if (cart.holdToken) return cart.holdToken;
+    const tok = generateClientId();
+    updateCart((prev) => ({ ...prev, holdToken: tok }));
+    return tok;
+  };
+
+  const clearCart = (releaseServerHolds = true) => {
+    if (releaseServerHolds && cart.event?._id && cart.sessionId && cart.holdToken && cart.seats.length > 0) {
+      apiFetch(`/events/${cart.event._id}/seats/release`, {
+        method: 'POST',
+        body: JSON.stringify({ sessionId: cart.sessionId, holdToken: cart.holdToken }),
+      }).catch(() => {});
+    }
     localStorage.removeItem('eg_cart');
-    setCart(INITIAL_CART);
+    setCart({ ...INITIAL_CART, holdToken: generateClientId() });
   };
 
   const seatsCount = cart.seats.length;
@@ -104,8 +134,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const addOnsSubtotal = cart.addOns.reduce((s, a) => s + a.priceInr * a.quantity, 0);
   const subtotalInr = ticketsSubtotal + addOnsSubtotal;
-  const convenienceFeeInr = subtotalInr > 0 ? Math.round(subtotalInr * 0.065) : 0;
-  const gstInr = convenienceFeeInr > 0 ? Math.round(convenienceFeeInr * 0.18) : 0;
+  const feePercent = cart.event?.convenienceFeePercent ?? 6.5;
+  const gstPercent = cart.event?.gstPercent ?? 18.0;
+  const convenienceFeeInr = subtotalInr > 0 ? Math.round((subtotalInr * feePercent) / 100) : 0;
+  const gstInr = convenienceFeeInr > 0 ? Math.round((convenienceFeeInr * gstPercent) / 100) : 0;
   const totalInr = Math.max(0, subtotalInr + convenienceFeeInr + gstInr - cart.discountInr);
 
   return (
@@ -114,8 +146,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         cart,
         setCart: updateCart,
         clearCart,
+        ensureHoldToken,
         ticketCount,
         subtotalInr,
+        feePercent,
+        gstPercent,
         convenienceFeeInr,
         gstInr,
         totalInr,

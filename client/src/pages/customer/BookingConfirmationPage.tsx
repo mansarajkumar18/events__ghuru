@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import type { BookingRecord, EventDoc } from '../../types';
 import { formatInrRaw } from '../../lib/format';
+import { downloadEventIcs } from '../../lib/calendar';
 import { QrCodeSvg } from '../../components/ui/QrCodeSvg';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 
@@ -41,19 +42,28 @@ export function BookingConfirmationPage() {
             Booking Confirmed
           </span>
           <h1 className="font-headline text-display-lg-mobile md:text-headline-lg">
-            You&apos;re going! 🎉
+            You&apos;re going!
           </h1>
           <p className="font-body text-body-lg text-purple-light">
-            Booking ID <strong className="text-card-surface tabular-nums">{booking.bookingCode}</strong> • Sent to {booking.attendeeEmail}
+            Booking ID <strong className="text-card-surface tabular-nums">{booking.bookingCode}</strong> • Digital QR ticket issued for{' '}
+            <strong className="text-card-surface">{booking.attendeeEmail}</strong>
           </p>
           <div className="flex flex-wrap gap-sm pt-sm">
             <Link
               to={`/ticket/${booking.bookingCode}`}
               className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-xs"
             >
-              <span className="material-symbols-outlined">qr_code_2</span>
+              <span className="material-symbols-outlined" aria-hidden="true">qr_code_2</span>
               Open QR Digital Ticket
             </Link>
+            <button
+              type="button"
+              onClick={() => downloadEventIcs(booking, event)}
+              className="min-h-[48px] px-md rounded-md bg-card-surface text-deep-navy font-label text-label-md inline-flex items-center gap-xs"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">calendar_add_on</span>
+              Add to Calendar (.ics)
+            </button>
             <Link
               to="/my-bookings"
               className="min-h-[48px] px-md rounded-md bg-card-surface/15 text-card-surface font-label text-label-lg inline-flex items-center"
@@ -79,7 +89,7 @@ export function BookingConfirmationPage() {
           <span className="font-label text-label-sm uppercase text-muted-text">Session &amp; Passes</span>
           <p className="font-title text-label-lg text-main-text mt-micro">{booking.sessionLabel}</p>
           <p className="font-body text-body-md text-muted-text tabular-nums">
-            {booking.tickets.length} Ticket(s) •{' '}
+            {booking.tickets.length} Ticket{booking.tickets.length === 1 ? '' : 's'} •{' '}
             {booking.tickets.map((t) => t.seatLabel || t.tierName).join(', ')}
           </p>
         </div>
@@ -95,9 +105,12 @@ export function BookingConfirmationPage() {
       </section>
 
       {event && (
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap justify-between items-center gap-sm">
           <Link to="/explore" className="font-label text-label-lg text-electric-purple hover:underline">
             Discover More Events in {booking.city} →
+          </Link>
+          <Link to="/my-bookings" className="font-label text-label-md text-muted-text hover:text-main-text">
+            Manage or Request Refund →
           </Link>
         </div>
       )}

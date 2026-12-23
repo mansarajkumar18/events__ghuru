@@ -4,9 +4,19 @@ import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../lib/api';
 import { formatInrRaw } from '../../lib/format';
+import { ReservationTimerBanner } from '../../components/ui/ReservationTimerBanner';
 
 export function CheckoutPage() {
-  const { cart, setCart, ticketCount, subtotalInr, convenienceFeeInr, gstInr, totalInr } = useCart();
+  const {
+    cart,
+    setCart,
+    clearCart,
+    ticketCount,
+    subtotalInr,
+    convenienceFeeInr,
+    gstInr,
+    totalInr,
+  } = useCart();
   const { user, loginWithToken } = useAuth();
   const navigate = useNavigate();
 
@@ -18,12 +28,10 @@ export function CheckoutPage() {
       idx === 0 ? cart.attendeeName || user?.name || '' : ''
     )
   );
-
   const [acceptedTerms, setAcceptedTerms] = useState(false);
 
-  // Quick OTP login
-  const [otpPhone, setOtpPhone] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
+  // Single mobile OTP sign-in helper reusing primary mobile number (zero duplicated phone field)
+  const [otpRequested, setOtpRequested] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpMsg, setOtpMsg] = useState('');
   const [otpError, setOtpError] = useState('');
@@ -43,15 +51,19 @@ export function CheckoutPage() {
     }
   }, [user]);
 
-  const sendOtp = async () => {
+  const sendOtpForPhone = async () => {
     setOtpError('');
     setOtpMsg('');
+    if (!phone.trim() || phone.trim().length < 10) {
+      setOtpError('Enter your 10-digit mobile number above first.');
+      return;
+    }
     try {
       const res = await apiFetch<{ message: string }>('/auth/otp-request', {
         method: 'POST',
-        body: JSON.stringify({ phone: otpPhone }),
+        body: JSON.stringify({ phone: phone.trim() }),
       });
-      setOtpSent(true);
+      setOtpRequested(true);
       setOtpMsg(res.message);
     } catch (err) {
       setOtpError(err instanceof Error ? err.message : 'Unable to send OTP');
@@ -63,10 +75,11 @@ export function CheckoutPage() {
     try {
       const res = await apiFetch<{ token: string; user: any }>('/auth/otp-verify', {
         method: 'POST',
-        body: JSON.stringify({ phone: otpPhone, otp: otpCode }),
+        body: JSON.stringify({ phone: phone.trim(), otp: otpCode }),
       });
       loginWithToken(res.token, res.user);
-      setOtpMsg('Signed in with OTP!');
+      setOtpMsg('Signed in with OTP — Ghuru Coins enabled for this booking.');
+      setOtpRequested(false);
     } catch (err) {
       setOtpError(err instanceof Error ? err.message : 'Invalid OTP');
     }
@@ -76,13 +89,13 @@ export function CheckoutPage() {
     e.preventDefault();
     setCart((prev) => ({
       ...prev,
-      attendeeName: name,
-      attendeeEmail: email,
-      attendeePhone: phone,
+      attendeeName: name.trim(),
+      attendeeEmail: email.trim(),
+      attendeePhone: phone.trim(),
       attendees: attendeeNames.map((n, i) => ({
-        name: n || name,
-        email,
-        phone,
+        name: n.trim() || name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
         seat: prev.seats[i]?.seatId,
       })),
     }));
@@ -93,6 +106,12 @@ export function CheckoutPage() {
 
   return (
     <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
+      <ReservationTimerBanner
+        expiresAt={cart.holdExpiresAt}
+        eventSlug={cart.event.slug}
+        onExpired={() => clearCart(true)}
+      />
+
       <div>
         <span className="font-label text-label-sm uppercase text-electric-purple">Step 2 of 3</span>
         <h1 className="font-headline text-headline-lg text-main-text">
@@ -102,56 +121,6 @@ export function CheckoutPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
         <div className="lg:col-span-8 flex flex-col gap-md">
-          {/* Quick Guest Checkout or OTP Login */}
-          {!user && (
-            <section className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-sm">
-              <h2 className="font-headline text-title-md text-main-text">
-                Quick Guest Checkout or OTP Login
-              </h2>
-              <p className="font-body text-body-md text-muted-text">
-                Continue as guest below, or sign in via mobile OTP to earn Ghuru Coins.
-              </p>
-              <div className="flex flex-wrap gap-xs">
-                <input
-                  type="tel"
-                  value={otpPhone}
-                  onChange={(e) => setOtpPhone(e.target.value)}
-                  placeholder="+91 10-digit mobile number"
-                  className="h-[48px] px-sm rounded-md border border-border-line flex-1 min-w-[200px]"
-                />
-                {!otpSent ? (
-                  <button
-                    type="button"
-                    onClick={sendOtp}
-                    className="min-h-[48px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-md"
-                  >
-                    Send OTP
-                  </button>
-                ) : (
-                  <>
-                    <input
-                      type="text"
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="6-digit OTP"
-                      className="h-[48px] px-sm rounded-md border border-border-line w-28"
-                    />
-                    <button
-                      type="button"
-                      onClick={verifyOtp}
-                      className="min-h-[48px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-md"
-                    >
-                      Verify OTP
-                    </button>
-                  </>
-                )}
-              </div>
-              {otpMsg && <p className="font-label text-label-sm text-electric-purple">{otpMsg}</p>}
-              {otpError && <p className="font-label text-label-sm text-error">{otpError}</p>}
-            </section>
-          )}
-
-          {/* Saved Attendees Quick Fill */}
           {user?.savedAttendees && user.savedAttendees.length > 0 && (
             <section className="bg-purple-light/60 border border-electric-purple/20 rounded-lg p-md flex flex-wrap items-center gap-xs">
               <span className="font-label text-label-sm uppercase text-electric-purple mr-xs">
@@ -174,9 +143,20 @@ export function CheckoutPage() {
             </section>
           )}
 
-          {/* Contact & Ticket Holder Form */}
-          <form onSubmit={handleSubmit} className="bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
-            <h2 className="font-headline text-title-md text-main-text">Primary Ticket Contact</h2>
+          {/* Contact & Ticket Holder Form — Single Mobile Field */}
+          <form
+            onSubmit={handleSubmit}
+            className="bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md"
+          >
+            <div>
+              <h2 className="font-headline text-title-md text-main-text">Primary Ticket Contact</h2>
+              <p className="font-body text-label-md text-muted-text">
+                {user
+                  ? 'Signed in — booking & QR passes will save directly to your account.'
+                  : 'Checkout as guest, or optionally verify your mobile with OTP below to earn Ghuru Coins.'}
+              </p>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-sm">
               <label className="flex flex-col gap-micro">
                 <span className="font-label text-label-md text-main-text">Full Name *</span>
@@ -190,7 +170,7 @@ export function CheckoutPage() {
                 />
               </label>
               <label className="flex flex-col gap-micro">
-                <span className="font-label text-label-md text-main-text">WhatsApp / Mobile *</span>
+                <span className="font-label text-label-md text-main-text">Mobile / WhatsApp *</span>
                 <input
                   required
                   type="tel"
@@ -207,18 +187,57 @@ export function CheckoutPage() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder="Enter email address"
                   className="h-[52px] px-sm rounded-md border border-border-line"
                 />
               </label>
             </div>
+
+            {!user && (
+              <div className="p-sm rounded-md bg-page-bg border border-border-line flex flex-col gap-xs">
+                <div className="flex flex-wrap items-center justify-between gap-xs">
+                  <span className="font-label text-label-md text-main-text">
+                    Want to sign in with Mobile OTP instead of checking out as guest?
+                  </span>
+                  {!otpRequested && (
+                    <button
+                      type="button"
+                      onClick={sendOtpForPhone}
+                      className="min-h-[38px] px-sm rounded-md bg-deep-navy text-card-surface font-label text-label-sm"
+                    >
+                      Verify Mobile via OTP
+                    </button>
+                  )}
+                </div>
+                {otpRequested && (
+                  <div className="flex flex-wrap gap-xs items-center">
+                    <input
+                      type="text"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value)}
+                      placeholder="6-digit OTP"
+                      className="h-[44px] px-sm rounded-md border border-border-line w-36 bg-card-surface"
+                    />
+                    <button
+                      type="button"
+                      onClick={verifyOtp}
+                      className="min-h-[44px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-md"
+                    >
+                      Confirm OTP
+                    </button>
+                  </div>
+                )}
+                {otpMsg && <p className="font-label text-label-sm text-electric-purple">{otpMsg}</p>}
+                {otpError && <p className="font-label text-label-sm text-error">{otpError}</p>}
+              </div>
+            )}
 
             <div className="border-t border-border-line pt-md flex flex-col gap-sm">
               <h3 className="font-headline text-title-md text-main-text">Ticket Holders</h3>
               {Array.from({ length: ticketCount }).map((_, idx) => {
                 const seatInfo = cart.seats[idx]?.seatId
                   ? `Seat ${cart.seats[idx].seatId} (${cart.seats[idx].tierName})`
-                  : `Ticket ${idx + 1}`;
+                  : `Pass ${idx + 1}`;
                 return (
                   <label key={idx} className="flex flex-col gap-micro">
                     <span className="font-label text-label-md text-muted-text">
@@ -232,27 +251,13 @@ export function CheckoutPage() {
                         next[idx] = e.target.value;
                         setAttendeeNames(next);
                       }}
-                      placeholder={`Attendee ${idx + 1} full name`}
+                      placeholder={`Attendee ${idx + 1} full name (defaults to primary contact)`}
                       className="h-[48px] px-sm rounded-md border border-border-line"
                     />
                   </label>
                 );
               })}
             </div>
-
-            <label className="flex items-center gap-xs p-sm rounded-md bg-page-bg border border-border-line cursor-pointer">
-              <input
-                type="checkbox"
-                checked={cart.splitPayEnabled}
-                onChange={(e) =>
-                  setCart((prev) => ({ ...prev, splitPayEnabled: e.target.checked }))
-                }
-                className="rounded text-electric-purple"
-              />
-              <span className="font-label text-label-md text-main-text">
-                Split payment link with friends on next step
-              </span>
-            </label>
 
             <label className="flex items-start gap-xs p-sm rounded-md bg-page-bg border border-border-line cursor-pointer">
               <input
@@ -293,7 +298,9 @@ export function CheckoutPage() {
         <aside className="lg:col-span-4 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-sm sticky top-24">
           <h2 className="font-headline text-title-md text-main-text">Order Summary</h2>
           <p className="font-title text-label-lg text-main-text">{cart.event.title}</p>
-          <p className="font-body text-label-md text-muted-text">{cart.sessionLabel}</p>
+          <p className="font-body text-label-md text-muted-text">
+            {cart.sessionLabel} • {cart.event.venueName}
+          </p>
           <div className="border-t border-border-line pt-sm flex flex-col gap-xs text-body-md">
             <div className="flex justify-between">
               <span className="text-muted-text">Tickets ({ticketCount})</span>

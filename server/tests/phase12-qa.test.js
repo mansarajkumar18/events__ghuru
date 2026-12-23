@@ -668,3 +668,74 @@ test('Phase 4 Event Detail, Follow & Waitlist Routes: route registration and aut
   });
   assert.equal(badWaitlist.status, 400);
 });
+
+test('Phase 5 Booking Money Safety: idempotency, Razorpay order/signature helpers, hold validation, and route guards', async () => {
+  const { createRazorpayOrder, verifyRazorpayPaymentSignature } = await import(
+    '../dist/services/razorpayService.js'
+  );
+
+  const prevKey = process.env.RAZORPAY_KEY_ID;
+  const prevSecret = process.env.RAZORPAY_KEY_SECRET;
+  delete process.env.RAZORPAY_KEY_ID;
+  delete process.env.RAZORPAY_KEY_SECRET;
+
+  try {
+    const unconfiguredOrder = await createRazorpayOrder({ amountInr: 499, receipt: 'EG-TEST1' });
+    assert.equal(unconfiguredOrder.configured, false);
+    assert.equal(unconfiguredOrder.amountPaise, 49900);
+
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_key';
+    process.env.RAZORPAY_KEY_SECRET = 'rzp_test_secret_123';
+    const cryptoMod = await import('node:crypto');
+    const validSig = cryptoMod
+      .createHmac('sha256', 'rzp_test_secret_123')
+      .update('order_abc|pay_xyz')
+      .digest('hex');
+
+    assert.equal(
+      verifyRazorpayPaymentSignature({
+        razorpayOrderId: 'order_abc',
+        razorpayPaymentId: 'pay_xyz',
+        razorpaySignature: validSig,
+      }).verified,
+      true
+    );
+    assert.equal(
+      verifyRazorpayPaymentSignature({
+        razorpayOrderId: 'order_abc',
+        razorpayPaymentId: 'pay_xyz',
+        razorpaySignature: 'tampered_sig_' + '0'.repeat(50),
+      }).verified,
+      false
+    );
+  } finally {
+    if (prevKey === undefined) delete process.env.RAZORPAY_KEY_ID;
+    else process.env.RAZORPAY_KEY_ID = prevKey;
+    if (prevSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+    else process.env.RAZORPAY_KEY_SECRET = prevSecret;
+  }
+
+  // Missing required attendee fields rejected with 400 on /initiate
+  const badInit = await fetch(`${baseUrl}/api/bookings/initiate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ eventMongoId: 'evt-1' }),
+  });
+  assert.equal(badInit.status, 400);
+
+  // Missing verification fields rejected with 400
+  const badVerify = await fetch(`${baseUrl}/api/bookings/verify-payment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookingCode: 'EG-123' }),
+  });
+  assert.equal(badVerify.status, 400);
+
+  // Missing release params rejected with 400
+  const badRelease = await fetch(`${baseUrl}/api/events/evt-1/seats/release`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(badRelease.status, 400);
+});
