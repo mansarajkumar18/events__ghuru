@@ -43,10 +43,29 @@ export function AboutPage() {
         GST-compliant fee breakdowns shown before payment. Organizers complete KYC verification
         before publishing paid ticketed events.
       </p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-md pt-xs">
+        <div className="p-md rounded-md bg-page-bg border border-border-line flex flex-col gap-micro">
+          <h2 className="font-title text-title-md text-main-text">How Verified Organizers Work</h2>
+          <p className="text-muted-text text-label-md">
+            Before publishing paid events or receiving bank settlements, organizers submit business
+            PAN, GSTIN (where applicable), proof of address, and bank account verification for
+            manual Admin review. Changing bank details triggers an automatic 48-hour payout hold.
+          </p>
+        </div>
+        <div className="p-md rounded-md bg-page-bg border border-border-line flex flex-col gap-micro">
+          <h2 className="font-title text-title-md text-main-text">How Secure Payments Work</h2>
+          <p className="text-muted-text text-label-md">
+            All ticket payments run through Razorpay Checkout in INR with server-side HMAC-SHA256
+            signature verification and idempotent order handling. Full card or UPI credentials are
+            never stored on Event Ghuru servers.
+          </p>
+        </div>
+      </div>
       <div className="p-md rounded-md bg-page-bg border border-border-line text-label-md text-muted-text">
         <strong>Owner Verification Notice:</strong> Registered legal entity name, CIN/LLPIN, and
         registered office address are marked <em>[Pending Owner Legal Review]</em> until final
-        pre-launch legal sign-off.
+        pre-launch legal sign-off. Social media and mobile app store links are intentionally omitted
+        until official channels launch.
       </div>
     </LegalShell>
   );
@@ -83,6 +102,13 @@ export function ContactPage() {
             Grievance Email: <code>grievance@eventghuru.in</code>{' '}
             <span className="text-muted-text text-label-sm">[Confirm Inbox Before Launch]</span>
           </p>
+          <p className="font-body text-label-sm text-muted-text">
+            Hosting an event or need payout/KYC support?{' '}
+            <Link to="/for-organizers" className="text-electric-purple underline">
+              Visit For Organizers
+            </Link>
+            .
+          </p>
         </div>
       </div>
       <div className="flex flex-wrap gap-sm pt-xs">
@@ -115,11 +141,23 @@ export function HelpFaqPage() {
     },
     {
       q: 'How do cancellations and refunds work?',
-      a: 'Eligibility depends on the event-specific cancellation policy or whether an organizer cancels/reschedules an event. Approved Razorpay refunds credit back to the original payment source.',
+      a: 'Eligibility depends on the event-specific cancellation policy shown before booking or whether an organizer cancels/reschedules an event. Request a cancellation from My Bookings to review policy terms and refund amount before confirming.',
+    },
+    {
+      q: 'Who can submit event reviews?',
+      a: 'Only attendees with a confirmed booking for that event can publish a verified review, and authors may edit their review within 30 days.',
+    },
+    {
+      q: 'How do Ghuru Coins work?',
+      a: 'New accounts earn 100 Ghuru Coins on signup and confirmed bookings earn 2% cashback in Coins. Checkout redemption is coming soon — earned balances remain tracked safely in your Profile.',
+    },
+    {
+      q: 'Where can I download my GST receipt or invoice?',
+      a: 'Open My Bookings and click Invoice on any confirmed booking to view and print or save a PDF receipt with itemized ticket subtotal, convenience fee, and GST.',
     },
     {
       q: 'How do I host an event on Event Ghuru?',
-      a: 'Visit the For Organizers page to register an Organizer account, submit KYC documents, and create events for approval.',
+      a: 'Visit the For Organizers page to register an Organizer account, submit KYC documents, and create events for Admin approval.',
     },
   ];
 

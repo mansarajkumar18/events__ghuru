@@ -800,3 +800,25 @@ test('Phase 7 Organizer Studio Guards: guest 401 and customer 403 enforced acros
     assert.equal(custRes.status, 403, `Expected 403 for USER on ${method} ${url}`);
   }
 });
+
+test('Phase 8 Admin Login Hardening: requires 2FA code and validates RFC 6238 TOTP & IP throttle', async () => {
+  const missing2fa = await fetch(`${baseUrl}/api/auth/admin-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@example.com', password: 'wrong' }),
+  });
+  assert.equal(missing2fa.status, 400);
+
+  const sec = await import('../dist/services/securityService.js');
+  const secret = sec.generateBase32Secret();
+  const code = sec.generateTotpCode(secret);
+  assert.equal(sec.verifyTotpCode(secret, code), true);
+  assert.equal(sec.verifyTotpCode(secret, '000000') && code !== '000000', false);
+
+  const ip = '203.0.113.99';
+  sec.clearAdminLoginIpFailure(ip);
+  for (let i = 0; i < 10; i++) sec.recordAdminLoginIpFailure(ip);
+  assert.equal(sec.checkAdminLoginIpThrottle(ip).allowed, false);
+  sec.clearAdminLoginIpFailure(ip);
+  assert.equal(sec.checkAdminLoginIpThrottle(ip).allowed, true);
+});

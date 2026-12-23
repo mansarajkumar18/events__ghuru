@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -14,6 +14,26 @@ export function AdminLoginPage() {
       ? rawReturnTo
       : '/admin/dashboard';
 
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'Admin Sign In — Event Ghuru Control';
+    let robots = document.querySelector('meta[name="robots"]');
+    const created = !robots;
+    if (!robots) {
+      robots = document.createElement('meta');
+      robots.setAttribute('name', 'robots');
+      document.head.appendChild(robots);
+    }
+    const prevContent = robots.getAttribute('content');
+    robots.setAttribute('content', 'noindex, nofollow');
+    return () => {
+      document.title = prevTitle;
+      if (created) robots?.remove();
+      else if (prevContent !== null) robots?.setAttribute('content', prevContent);
+      else robots?.removeAttribute('content');
+    };
+  }, []);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -27,7 +47,11 @@ export function AdminLoginPage() {
     setLoading(true);
     setError('');
     try {
-      const res = await apiFetch<{ token: string; user: User }>('/auth/admin-login', {
+      const res = await apiFetch<{
+        token: string;
+        user: User;
+        requiresTotpEnrollment?: boolean;
+      }>('/auth/admin-login', {
         method: 'POST',
         body: JSON.stringify(
           useRecovery
@@ -36,7 +60,9 @@ export function AdminLoginPage() {
         ),
       });
       loginWithToken(res.token, res.user);
-      navigate(safeReturnTo, { replace: true });
+      navigate(res.requiresTotpEnrollment ? '/admin/security?enroll=1' : safeReturnTo, {
+        replace: true,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin authentication failed');
     } finally {
@@ -132,7 +158,7 @@ export function AdminLoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="mt-xs min-h-[48px] rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg hover:brightness-95"
+            className="mt-xs min-h-[48px] rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
           >
             {loading ? 'Verifying 2FA...' : 'Verify & Enter Control Center'}
           </button>

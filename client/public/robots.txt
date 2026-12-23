@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /organizer/
+Disallow: /api/
+Disallow: /my-bookings
+Disallow: /profile
+Disallow: /wishlist
+Disallow: /notifications
+Disallow: /checkout
+Disallow: /payment
+Disallow: /ticket/
