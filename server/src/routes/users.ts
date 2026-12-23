@@ -93,6 +93,38 @@ router.post('/wishlist/:eventMongoId', authenticate, async (req: AuthRequest, re
   }
 });
 
+router.post('/follow/:organizerUserId', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const organizerUserId = String(req.params.organizerUserId);
+    const existing = await prisma.organizerFollow.findUnique({
+      where: {
+        userId_organizerUserId: {
+          userId: req.user!.id,
+          organizerUserId,
+        },
+      },
+    });
+
+    let following = false;
+    if (existing) {
+      await prisma.organizerFollow.delete({ where: { id: existing.id } });
+      following = false;
+    } else {
+      await prisma.organizerFollow.create({
+        data: {
+          userId: req.user!.id,
+          organizerUserId,
+        },
+      });
+      following = true;
+    }
+    const followerCount = await prisma.organizerFollow.count({ where: { organizerUserId } });
+    res.json({ following, followerCount });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/notifications', authenticate, async (req: AuthRequest, res, next) => {
   try {
     const notifications = await prisma.notification.findMany({

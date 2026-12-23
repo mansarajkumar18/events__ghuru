@@ -39,8 +39,29 @@ export interface TicketTier {
   originalPriceInr?: number;
   capacity: number;
   sold: number;
+  remaining?: number;
+  convenienceFeeInr?: number;
+  gstInr?: number;
+  allInPriceInr?: number;
+  saleWindow?: string;
   perks: string[];
   status: 'AVAILABLE' | 'FAST_FILLING' | 'SOLD_OUT';
+}
+
+export interface OrganizerPublicSummary {
+  userId: string;
+  brandName: string;
+  city: string;
+  categoryFocus: string;
+  kycVerified: boolean;
+  gstVerified: boolean;
+  bankVerified: boolean;
+  followerCount: number;
+  isFollowing: boolean;
+  liveEventCount: number;
+  pastEventCount: number;
+  ratingAvg: number;
+  ratingCount: number;
 }
 
 export interface EventSession {
@@ -103,6 +124,8 @@ export interface EventDoc {
   sessions: EventSession[];
   ticketTiers: TicketTier[];
   addOns: EventAddOn[];
+  refundPolicy?: string;
+  termsAndConditions?: string;
   approvalNotes?: string;
 }
 

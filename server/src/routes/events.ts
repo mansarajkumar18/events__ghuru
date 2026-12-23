@@ -1,10 +1,53 @@
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/postgres.js';
+import { optionalAuth, type AuthRequest } from '../middleware/auth.js';
 import { isBannerScheduledActive, computeOrderFeeSnapshot } from '../services/settingsService.js';
 import { asJsonArray, asJsonObject, withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 const router = Router();
+
+interface TierShape {
+  tierId: string;
+  name: string;
+  description?: string;
+  priceInr: number;
+  originalPriceInr?: number;
+  capacity: number;
+  sold: number;
+  perks?: string[];
+  status?: string;
+  saleWindow?: string;
+}
+
+function hydrateTicketTiers(
+  ticketTiers: unknown,
+  feeCfg: { commissionPercent: number; convenienceFeePercent: number; gstPercent: number }
+) {
+  return asJsonArray<TierShape>(ticketTiers).map((t) => {
+    const cap = Number(t.capacity) || 0;
+    const sold = Number(t.sold) || 0;
+    const remaining = Math.max(0, cap - sold);
+    const priceInr = Number(t.priceInr) || 0;
+    const snap =
+      priceInr > 0
+        ? computeOrderFeeSnapshot({
+            subtotalInr: priceInr,
+            commissionPercent: feeCfg.commissionPercent,
+            convenienceFeePercent: feeCfg.convenienceFeePercent,
+            gstPercent: feeCfg.gstPercent,
+          })
+        : { convenienceFeeInr: 0, gstInr: 0, totalBeforeDiscountInr: 0 };
+    return {
+      ...t,
+      remaining,
+      convenienceFeeInr: snap.convenienceFeeInr,
+      gstInr: snap.gstInr,
+      allInPriceInr: snap.totalBeforeDiscountInr,
+      status: remaining <= 0 ? 'SOLD_OUT' : t.status || 'AVAILABLE',
+    };
+  });
+}
 
 function computeRemainingCapacity(ticketTiers: unknown): number {
   const tiers = asJsonArray<{ capacity?: number; sold?: number }>(ticketTiers);
@@ -571,9 +614,127 @@ router.get('/media/:id', async (req, res, next) => {
   }
 });
 
-router.get('/:idOrSlug', async (req, res, next) => {
+router.get('/organizer/:organizerUserId', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
-    const { idOrSlug } = req.params;
+    const organizerUserId = String(req.params.organizerUserId);
+    const now = new Date();
+    const [profile, orgEvents, followerCount, existingFollow, cfg] = await Promise.all([
+      prisma.organizerProfile.findUnique({
+        where: { userId: organizerUserId },
+        select: {
+          userId: true,
+          brandName: true,
+          city: true,
+          categoryFocus: true,
+          kycStatus: true,
+          gstin: true,
+          bankVerified: true,
+          status: true,
+        },
+      }),
+      prisma.event.findMany({
+        where: { organizerPgId: organizerUserId, status: 'LIVE' },
+        orderBy: [{ startAt: 'asc' }, { createdAt: 'desc' }],
+      }),
+      prisma.organizerFollow.count({ where: { organizerUserId } }),
+      req.user?.id
+        ? prisma.organizerFollow.findUnique({
+            where: { userId_organizerUserId: { userId: req.user.id, organizerUserId } },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      prisma.platformConfig.findUnique({
+        where: { key: 'default' },
+        select: { commissionPercent: true, convenienceFeePercent: true, gstPercent: true },
+      }),
+    ]);
+
+    if (!profile && orgEvents.length === 0) {
+      res.status(404).json({ error: 'Organizer not found' });
+      return;
+    }
+
+    const eventIds = orgEvents.map((e) => e.id);
+    const reviews =
+      eventIds.length > 0
+        ? await prisma.review.findMany({
+            where: { eventId: { in: eventIds }, moderationStatus: 'PUBLISHED' },
+            select: { eventId: true, rating: true },
+          })
+        : [];
+
+    const revByEvent = new Map<string, { count: number; sum: number }>();
+    for (const r of reviews) {
+      const cur = revByEvent.get(r.eventId) || { count: 0, sum: 0 };
+      cur.count += 1;
+      cur.sum += r.rating;
+      revByEvent.set(r.eventId, cur);
+    }
+
+    const feeCfg = {
+      commissionPercent: cfg?.commissionPercent ?? 8.0,
+      convenienceFeePercent: cfg?.convenienceFeePercent ?? 6.5,
+      gstPercent: cfg?.gstPercent ?? 18.0,
+    };
+
+    const hydrated = withMongoIds(orgEvents).map((ev) => {
+      const st = revByEvent.get(ev.id);
+      const ratingCount = st?.count ?? 0;
+      const ratingAvg = ratingCount > 0 ? Number(((st?.sum ?? 0) / ratingCount).toFixed(1)) : 0;
+      const remainingCapacity = computeRemainingCapacity(ev.ticketTiers);
+      const isEnded = Boolean(ev.startAt && new Date(ev.startAt) <= now);
+      const isSoldOut = ev.availabilityStatus === 'SOLD_OUT' || remainingCapacity <= 0;
+      const minAllInPriceInr =
+        ev.minPriceInr > 0
+          ? computeOrderFeeSnapshot({ subtotalInr: ev.minPriceInr, ...feeCfg }).totalBeforeDiscountInr
+          : 0;
+      return {
+        ...ev,
+        distanceKm: null,
+        ratingCount,
+        ratingAvg,
+        remainingCapacity,
+        isEnded,
+        isSoldOut,
+        minAllInPriceInr,
+      };
+    });
+
+    const upcomingEvents = hydrated.filter((e) => !e.isEnded);
+    const pastEvents = hydrated.filter((e) => e.isEnded);
+    const totalReviews = reviews.length;
+    const avgRating =
+      totalReviews > 0
+        ? Number((reviews.reduce((s, r) => s + r.rating, 0) / totalReviews).toFixed(1))
+        : 0;
+
+    res.json({
+      organizer: {
+        userId: organizerUserId,
+        brandName: profile?.brandName || orgEvents[0]?.organizerName || 'Event Organizer',
+        city: profile?.city || orgEvents[0]?.city || 'Chennai',
+        categoryFocus: profile?.categoryFocus || orgEvents[0]?.category || 'Live Events',
+        kycVerified: profile?.kycStatus === 'VERIFIED',
+        gstVerified: Boolean(profile?.gstin),
+        bankVerified: Boolean(profile?.bankVerified),
+        followerCount,
+        isFollowing: Boolean(existingFollow),
+        liveEventCount: upcomingEvents.length,
+        pastEventCount: pastEvents.length,
+        ratingAvg: avgRating,
+        ratingCount: totalReviews,
+      },
+      upcomingEvents,
+      pastEvents,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const idOrSlug = String(req.params.idOrSlug);
     const rawEvent = await prisma.event.findFirst({
       where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
     });
@@ -585,34 +746,111 @@ router.get('/:idOrSlug', async (req, res, next) => {
     const event = withMongoId(rawEvent);
 
     const now = new Date();
-    const [rawReviews, cfg] = await Promise.all([
+    const [
+      rawReviews,
+      cfg,
+      orgProfile,
+      followerCount,
+      orgEventsMeta,
+      rawRelated,
+      existingFollow,
+      existingWishlist,
+      verifiedBooking,
+    ] = await Promise.all([
       prisma.review.findMany({
         where: { eventId: rawEvent.id, moderationStatus: 'PUBLISHED' },
         orderBy: { createdAt: 'desc' },
-        take: 20,
+        take: 30,
       }),
       prisma.platformConfig.findUnique({
         where: { key: 'default' },
         select: { commissionPercent: true, convenienceFeePercent: true, gstPercent: true },
       }),
+      prisma.organizerProfile.findUnique({
+        where: { userId: rawEvent.organizerPgId },
+        select: {
+          brandName: true,
+          city: true,
+          categoryFocus: true,
+          kycStatus: true,
+          gstin: true,
+          bankVerified: true,
+        },
+      }),
+      prisma.organizerFollow.count({ where: { organizerUserId: rawEvent.organizerPgId } }),
+      prisma.event.findMany({
+        where: { organizerPgId: rawEvent.organizerPgId, status: 'LIVE' },
+        select: { id: true, startAt: true },
+      }),
+      prisma.event.findMany({
+        where: {
+          status: 'LIVE',
+          id: { not: rawEvent.id },
+          AND: [
+            { OR: [{ startAt: null }, { startAt: { gt: now } }] },
+            { OR: [{ category: rawEvent.category }, { city: rawEvent.city }] },
+          ],
+        },
+        orderBy: [{ featured: 'desc' }, { startAt: 'asc' }],
+        take: 3,
+      }),
+      req.user?.id
+        ? prisma.organizerFollow.findUnique({
+            where: {
+              userId_organizerUserId: {
+                userId: req.user.id,
+                organizerUserId: rawEvent.organizerPgId,
+              },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      req.user?.id
+        ? prisma.wishlistItem.findUnique({
+            where: {
+              userId_eventMongoId: {
+                userId: req.user.id,
+                eventMongoId: rawEvent.id,
+              },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      req.user?.id
+        ? prisma.booking.findFirst({
+            where: {
+              userId: req.user.id,
+              eventMongoId: rawEvent.id,
+              status: 'CONFIRMED',
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
     ]);
 
-    const convenienceFeePercent = cfg?.convenienceFeePercent ?? 6.5;
-    const gstPercent = cfg?.gstPercent ?? 18.0;
+    const feeCfg = {
+      commissionPercent: cfg?.commissionPercent ?? 8.0,
+      convenienceFeePercent: cfg?.convenienceFeePercent ?? 6.5,
+      gstPercent: cfg?.gstPercent ?? 18.0,
+    };
+
+    const hydratedTiers = hydrateTicketTiers(rawEvent.ticketTiers, feeCfg);
     const minAllInPriceInr =
       rawEvent.minPriceInr > 0
-        ? computeOrderFeeSnapshot({
-            subtotalInr: rawEvent.minPriceInr,
-            commissionPercent: cfg?.commissionPercent ?? 8.0,
-            convenienceFeePercent,
-            gstPercent,
-          }).totalBeforeDiscountInr
+        ? computeOrderFeeSnapshot({ subtotalInr: rawEvent.minPriceInr, ...feeCfg })
+            .totalBeforeDiscountInr
         : 0;
 
     const reviews = withMongoIds(rawReviews).map((r) => ({
       ...r,
       organizerReply: r.organizerReplyHidden ? undefined : r.organizerReply,
     }));
+
+    const reviewBreakdown: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    for (const r of reviews) {
+      const star = Math.min(5, Math.max(1, Math.round(r.rating)));
+      reviewBreakdown[star] = (reviewBreakdown[star] || 0) + 1;
+    }
 
     const realRatingCount = reviews.length;
     const realRatingAvg =
@@ -630,8 +868,56 @@ router.get('/:idOrSlug', async (req, res, next) => {
         ? haversineKm(pLat, pLng, rawEvent.lat, rawEvent.lng)
         : null;
 
+    // Organizer portfolio aggregate across live + past shows
+    const orgEventIds = orgEventsMeta.map((e) => e.id);
+    const orgReviewStats =
+      orgEventIds.length > 0
+        ? await prisma.review.aggregate({
+            where: { eventId: { in: orgEventIds }, moderationStatus: 'PUBLISHED' },
+            _count: { _all: true },
+            _avg: { rating: true },
+          })
+        : { _count: { _all: 0 }, _avg: { rating: null } };
+
+    const orgLiveCount = orgEventsMeta.filter((e) => !e.startAt || new Date(e.startAt) > now).length;
+    const orgPastCount = orgEventsMeta.length - orgLiveCount;
+
+    // Hydrate related events using real ratings + all-in pricing
+    const relIds = rawRelated.map((r) => r.id);
+    const relRevStats =
+      relIds.length > 0
+        ? await prisma.review.groupBy({
+            by: ['eventId'],
+            where: { eventId: { in: relIds }, moderationStatus: 'PUBLISHED' },
+            _count: { _all: true },
+            _avg: { rating: true },
+          })
+        : [];
+    const relStatMap = new Map(relRevStats.map((r) => [r.eventId, r]));
+    const relatedEvents = withMongoIds(rawRelated).map((rel) => {
+      const st = relStatMap.get(rel.id);
+      const rCount = st?._count._all ?? 0;
+      const rAvg = st?._avg.rating ? Number(st._avg.rating.toFixed(1)) : 0;
+      const remCap = computeRemainingCapacity(rel.ticketTiers);
+      return {
+        ...rel,
+        distanceKm: null,
+        ratingCount: rCount,
+        ratingAvg: rAvg,
+        remainingCapacity: remCap,
+        isEnded: false,
+        isSoldOut: rel.availabilityStatus === 'SOLD_OUT' || remCap <= 0,
+        minAllInPriceInr:
+          rel.minPriceInr > 0
+            ? computeOrderFeeSnapshot({ subtotalInr: rel.minPriceInr, ...feeCfg })
+                .totalBeforeDiscountInr
+            : 0,
+      };
+    });
+
     const eventWithRealMetrics = {
       ...event,
+      ticketTiers: hydratedTiers,
       distanceKm: computedDist,
       ratingCount: realRatingCount,
       ratingAvg: realRatingAvg,
@@ -639,8 +925,8 @@ router.get('/:idOrSlug', async (req, res, next) => {
       isEnded,
       isSoldOut,
       minAllInPriceInr,
-      convenienceFeePercent,
-      gstPercent,
+      convenienceFeePercent: feeCfg.convenienceFeePercent,
+      gstPercent: feeCfg.gstPercent,
     };
 
     const ua = req.header('user-agent') || '';
@@ -665,7 +951,61 @@ router.get('/:idOrSlug', async (req, res, next) => {
       })
       .catch(() => {});
 
-    res.json({ event: eventWithRealMetrics, reviews });
+    res.json({
+      event: eventWithRealMetrics,
+      reviews,
+      reviewBreakdown,
+      canReview: Boolean(verifiedBooking),
+      isWishlisted: Boolean(existingWishlist),
+      organizer: {
+        userId: rawEvent.organizerPgId,
+        brandName: orgProfile?.brandName || rawEvent.organizerName,
+        city: orgProfile?.city || rawEvent.city,
+        categoryFocus: orgProfile?.categoryFocus || rawEvent.category,
+        kycVerified: orgProfile ? orgProfile.kycStatus === 'VERIFIED' : rawEvent.organizerVerified,
+        gstVerified: Boolean(orgProfile?.gstin),
+        bankVerified: Boolean(orgProfile?.bankVerified),
+        followerCount,
+        isFollowing: Boolean(existingFollow),
+        liveEventCount: orgLiveCount,
+        pastEventCount: orgPastCount,
+        ratingAvg: orgReviewStats._avg.rating ? Number(orgReviewStats._avg.rating.toFixed(1)) : 0,
+        ratingCount: orgReviewStats._count._all,
+      },
+      relatedEvents,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/waitlist', optionalAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const eventId = String(req.params.id);
+    const email = String(req.body?.email || req.user?.email || '')
+      .trim()
+      .toLowerCase();
+    const tierId = req.body?.tierId ? String(req.body.tierId) : null;
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Valid email address is required to join waitlist' });
+      return;
+    }
+
+    const event = await prisma.event.findUnique({ where: { id: eventId }, select: { id: true } });
+    if (!event) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+
+    await prisma.eventWaitlist.upsert({
+      where: { eventId_email: { eventId, email } },
+      create: { eventId, userId: req.user?.id ?? null, email, tierId },
+      update: { userId: req.user?.id ?? undefined, tierId: tierId ?? undefined },
+    });
+
+    const count = await prisma.eventWaitlist.count({ where: { eventId } });
+    res.status(201).json({ joined: true, waitlistCount: count });
   } catch (err) {
     next(err);
   }

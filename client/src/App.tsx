@@ -26,6 +26,7 @@ import { WishlistPage } from './pages/customer/WishlistPage';
 import { UserProfilePage } from './pages/customer/UserProfilePage';
 import { NotificationsPage } from './pages/customer/NotificationsPage';
 import { ReviewsRatingsPage } from './pages/customer/ReviewsRatingsPage';
+import { OrganizerPublicPage } from './pages/customer/OrganizerPublicPage';
 
 // Organizer Portal Screens (21-27)
 import { OrganizerVerificationPage } from './pages/organizer/OrganizerVerificationPage';
@@ -77,6 +78,7 @@ export default function App() {
               <Route path="/search" element={<CustomerLayout><SearchResultsPage /></CustomerLayout>} />
               <Route path="/map" element={<CustomerLayout><MapViewPage /></CustomerLayout>} />
               <Route path="/events/:idOrSlug" element={<CustomerLayout><EventDetailsPage /></CustomerLayout>} />
+              <Route path="/organizers/:organizerUserId" element={<CustomerLayout><OrganizerPublicPage /></CustomerLayout>} />
               <Route path="/events/:idOrSlug/seats" element={<CustomerLayout><SeatSelectionPage /></CustomerLayout>} />
               <Route path="/events/:idOrSlug/tickets" element={<CustomerLayout><TicketSelectionPage /></CustomerLayout>} />
               <Route path="/cart" element={<CustomerLayout><CartPage /></CustomerLayout>} />

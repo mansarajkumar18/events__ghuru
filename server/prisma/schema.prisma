@@ -971,3 +971,25 @@ model MediaAsset {
   @@index([ownerId])
   @@index([createdAt])
 }
+
+model OrganizerFollow {
+  id              String   @id @default(cuid())
+  userId          String
+  organizerUserId String
+  createdAt       DateTime @default(now())
+
+  @@unique([userId, organizerUserId])
+  @@index([organizerUserId])
+}
+
+model EventWaitlist {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String?
+  email     String
+  tierId    String?
+  createdAt DateTime @default(now())
+
+  @@unique([eventId, email])
+  @@index([eventId])
+}

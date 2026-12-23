@@ -650,3 +650,21 @@ test('Phase 3 Discovery & Map Helpers: haversine distance, fuzzy typo matching, 
   const sugRes = await fetch(`${baseUrl}/api/events/suggestions?q=Anirudh`);
   assert.notEqual(sugRes.status, 404);
 });
+
+test('Phase 4 Event Detail, Follow & Waitlist Routes: route registration and auth/validation guards enforce security', async () => {
+  // /api/events/organizer/:id route registered before /:idOrSlug
+  const orgPublicRes = await fetch(`${baseUrl}/api/events/organizer/org-nonexistent-1`);
+  assert.ok([404, 503].includes(orgPublicRes.status));
+
+  // Follow endpoint requires auth (401 for guest)
+  const followGuest = await fetch(`${baseUrl}/api/users/follow/org-1`, { method: 'POST' });
+  assert.equal(followGuest.status, 401);
+
+  // Waitlist endpoint validates email cleanly (400 on invalid email)
+  const badWaitlist = await fetch(`${baseUrl}/api/events/evt-1/waitlist`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'not-an-email' }),
+  });
+  assert.equal(badWaitlist.status, 400);
+});

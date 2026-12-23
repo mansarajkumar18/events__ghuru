@@ -70,15 +70,17 @@ export function LoginPage() {
           Sign in to your Event Ghuru account
         </p>
 
-        {(reason === 'wishlist' || safeReturnTo) && (
+        {(reason === 'wishlist' || reason === 'follow' || safeReturnTo) && (
           <div className="mb-md p-sm rounded-md bg-purple-light/60 border border-electric-purple/25 text-main-text font-body text-label-md flex items-start gap-xs">
             <span className="material-symbols-outlined text-[18px] text-electric-purple shrink-0 mt-0.5" aria-hidden="true">
-              {reason === 'wishlist' ? 'favorite' : 'info'}
+              {reason === 'wishlist' ? 'favorite' : reason === 'follow' ? 'person_add' : 'info'}
             </span>
             <span>
               {reason === 'wishlist'
                 ? 'Sign in to save events to your Wishlist across devices — we will return you straight back.'
-                : 'Sign in to continue — we will take you straight back to your previous page.'}
+                : reason === 'follow'
+                  ? 'Sign in to follow this organizer for updates on upcoming shows — we will return you straight back.'
+                  : 'Sign in to continue — we will take you straight back to your previous page.'}
             </span>
           </div>
         )}
