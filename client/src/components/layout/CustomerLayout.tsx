@@ -76,11 +76,11 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            <nav aria-label="Primary" className="hidden lg:flex items-center gap-md ml-xs">
+            <nav aria-label="Primary" className="hidden lg:flex items-center gap-sm xl:gap-md ml-xs shrink-0">
               <NavLink
                 to="/explore"
                 className={({ isActive }) =>
-                  `font-label text-label-lg transition-colors ${
+                  `font-label text-label-lg whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'text-card-surface underline decoration-vibrant-orange underline-offset-8'
                       : 'text-purple-light hover:text-card-surface'
@@ -92,7 +92,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
               <NavLink
                 to="/categories"
                 className={({ isActive }) =>
-                  `font-label text-label-lg transition-colors ${
+                  `font-label text-label-lg whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'text-card-surface underline decoration-vibrant-orange underline-offset-8'
                       : 'text-purple-light hover:text-card-surface'
@@ -104,7 +104,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
               <NavLink
                 to="/map"
                 className={({ isActive }) =>
-                  `font-label text-label-lg transition-colors ${
+                  `font-label text-label-lg whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'text-card-surface underline decoration-vibrant-orange underline-offset-8'
                       : 'text-purple-light hover:text-card-surface'
@@ -115,7 +115,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
               </NavLink>
               <Link
                 to={user?.role === 'ORGANIZER' || user?.role === 'ADMIN' ? '/organizer/dashboard' : '/for-organizers'}
-                className="font-label text-label-lg text-purple-light hover:text-card-surface transition-colors"
+                className="font-label text-label-lg whitespace-nowrap shrink-0 text-purple-light hover:text-card-surface transition-colors"
               >
                 For Organizers
               </Link>
@@ -133,7 +133,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
 
             <Link
               to="/wishlist"
-              className="hidden md:inline-flex min-h-[44px] px-sm rounded-md text-purple-light hover:text-card-surface font-label text-label-lg items-center gap-micro"
+              className="hidden md:inline-flex min-h-[44px] px-xs xl:px-sm rounded-md text-purple-light hover:text-card-surface font-label text-label-lg items-center gap-micro whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[20px]">favorite_border</span>
               <span>Wishlist</span>
@@ -142,7 +142,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             {ticketCount > 0 && (
               <Link
                 to="/cart"
-                className="min-h-[44px] px-sm rounded-full bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro"
+                className="min-h-[44px] px-sm rounded-full bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro whitespace-nowrap shrink-0"
               >
                 <span className="material-symbols-outlined text-[18px]">shopping_bag</span>
                 <span className="tabular-nums">{ticketCount}</span>
@@ -150,17 +150,17 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             )}
 
             {user ? (
-              <div className="flex items-center gap-xs">
+              <div className="flex items-center gap-micro xl:gap-xs shrink-0">
                 <Link
                   to="/notifications"
                   aria-label="Notifications"
-                  className="w-[44px] h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30"
+                  className="w-[40px] h-[40px] xl:w-[44px] xl:h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 shrink-0"
                 >
                   <span className="material-symbols-outlined text-[20px]">notifications</span>
                 </Link>
                 <Link
                   to="/my-bookings"
-                  className="hidden sm:inline-flex min-h-[44px] px-sm rounded-md bg-navy-surface text-card-surface font-label text-label-md items-center gap-micro border border-card-surface/15 hover:border-electric-purple"
+                  className="hidden sm:inline-flex min-h-[40px] xl:min-h-[44px] px-xs xl:px-sm rounded-md bg-navy-surface text-card-surface font-label text-label-md items-center gap-micro border border-card-surface/15 hover:border-electric-purple whitespace-nowrap shrink-0"
                 >
                   <span className="material-symbols-outlined text-[18px] text-vibrant-orange">
                     confirmation_number
@@ -169,7 +169,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                 </Link>
                 <Link
                   to="/profile"
-                  className="min-h-[44px] px-sm rounded-md bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro"
+                  className="min-h-[40px] xl:min-h-[44px] px-xs xl:px-sm rounded-md bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro whitespace-nowrap shrink-0"
                 >
                   <span className="material-symbols-outlined text-[18px]">person</span>
                   <span className="hidden md:inline">{user.name.split(' ')[0]}</span>

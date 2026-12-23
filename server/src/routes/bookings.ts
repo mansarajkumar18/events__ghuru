@@ -1191,6 +1191,8 @@ router.get('/my', authenticate, async (req: AuthRequest, res, next) => {
               venueName: true,
               city: true,
               dateDisplay: true,
+              startAt: true,
+              refundPolicy: true,
               slug: true,
             },
           })

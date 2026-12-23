@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateTime } from '../../lib/format';
-import { EmptyState } from '../../components/ui/StateViews';
+import { CardSkeleton, EmptyState, ErrorRetry } from '../../components/ui/StateViews';
 
 interface NotificationDoc {
   _id: string;
@@ -19,16 +19,34 @@ interface NotificationDoc {
 export function NotificationsPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<NotificationDoc[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const load = async () => {
-    if (!user) return;
-    const res = await apiFetch<{ notifications: NotificationDoc[] }>('/users/notifications');
-    setItems(res.notifications);
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const res = await apiFetch<{ notifications: NotificationDoc[] }>('/users/notifications');
+      setItems(res.notifications);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load notifications');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     load();
   }, [user?.id]);
+
+  const markRead = async (id: string) => {
+    await apiFetch(`/users/notifications/${id}/read`, { method: 'PATCH' });
+    setItems((prev) => prev.map((n) => (n._id === id ? { ...n, read: true } : n)));
+  };
 
   const markAllRead = async () => {
     await apiFetch('/users/notifications/read-all', { method: 'PATCH' });
@@ -41,9 +59,9 @@ export function NotificationsPage() {
         <EmptyState
           icon="notifications"
           title="Sign in for live alerts"
-          message="Receive booking confirmations, price drop alerts, and refund updates."
+          message="Receive booking confirmations, refund updates, and account alerts."
           ctaLabel="Login"
-          ctaTo="/login"
+          ctaTo="/login?returnTo=/notifications"
         />
       </div>
     );
@@ -51,7 +69,7 @@ export function NotificationsPage() {
 
   return (
     <div className="max-w-3xl mx-auto px-sm md:px-md py-xl flex flex-col gap-md">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-sm">
         <h1 className="font-headline text-headline-lg text-main-text">Notifications</h1>
         {items.some((i) => !i.read) && (
           <button
@@ -64,11 +82,17 @@ export function NotificationsPage() {
         )}
       </div>
 
-      {items.length === 0 ? (
+      {error && <ErrorRetry message={error} onRetry={load} />}
+
+      {loading ? (
+        <CardSkeleton count={2} />
+      ) : items.length === 0 ? (
         <EmptyState
           icon="notifications_none"
           title="All caught up"
-          message="New ticket alerts and organizer updates will appear here."
+          message="Booking confirmations, refund updates, and alerts will appear here."
+          ctaLabel="Explore Events"
+          ctaTo="/explore"
         />
       ) : (
         <div className="flex flex-col gap-sm">
@@ -81,7 +105,12 @@ export function NotificationsPage() {
             >
               <div>
                 <div className="flex items-center gap-xs">
-                  {!n.read && <span className="w-2 h-2 rounded-full bg-vibrant-orange" />}
+                  {!n.read && (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full bg-electric-purple shrink-0"
+                      aria-label="Unread"
+                    />
+                  )}
                   <h2 className="font-title text-title-md text-main-text">{n.title}</h2>
                 </div>
                 <p className="font-body text-body-md text-muted-text mt-micro">{n.message}</p>
@@ -89,12 +118,23 @@ export function NotificationsPage() {
                   {formatDateTime(n.createdAt)}
                 </p>
               </div>
-              <Link
-                to={n.link || '/'}
-                className="min-h-[40px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-md inline-flex items-center shrink-0"
-              >
-                {n.actionLabel || 'Open'}
-              </Link>
+              <div className="flex items-center gap-xs shrink-0">
+                {!n.read && (
+                  <button
+                    type="button"
+                    onClick={() => markRead(n._id)}
+                    className="min-h-[40px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-sm text-main-text"
+                  >
+                    Mark read
+                  </button>
+                )}
+                <Link
+                  to={n.link || '/'}
+                  className="min-h-[40px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-md inline-flex items-center"
+                >
+                  {n.actionLabel || 'Open'}
+                </Link>
+              </div>
             </article>
           ))}
         </div>

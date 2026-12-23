@@ -166,7 +166,10 @@ export function RegisterOnboardingPage() {
 
         <p className="text-center font-label text-label-md text-muted-text">
           Already registered?{' '}
-          <Link to="/login" className="text-electric-purple hover:underline">
+          <Link
+            to={safeReturnTo ? `/login?returnTo=${encodeURIComponent(safeReturnTo)}` : '/login'}
+            className="text-electric-purple hover:underline"
+          >
             Sign In
           </Link>
         </p>

@@ -5,19 +5,21 @@ import {
   recalculateEventRating,
   scanReviewTextForFlags,
 } from '../services/moderationService.js';
-import { withMongoId, withMongoIds } from '../utils/prismaCompat.js';
+import { computeOrderFeeSnapshot } from '../services/settingsService.js';
+import { asJsonArray, withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 const router = Router();
 
 router.patch('/profile', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const { name, phone, city, interests, savedAttendees } = req.body;
+    const { name, phone, city, interests, savedAttendees, marketingOptIn } = req.body;
     const data: Record<string, unknown> = {};
     if (name !== undefined) data.name = String(name).trim();
     if (phone !== undefined) data.phone = String(phone).trim();
     if (city !== undefined) data.city = String(city);
     if (Array.isArray(interests)) data.interests = interests;
     if (Array.isArray(savedAttendees)) data.savedAttendees = savedAttendees;
+    if (typeof marketingOptIn === 'boolean') data.marketingOptIn = marketingOptIn;
 
     const user = await prisma.user.update({
       where: { id: req.user!.id },
@@ -37,6 +39,7 @@ router.patch('/profile', authenticate, async (req: AuthRequest, res, next) => {
         interests: user.interests,
         savedAttendees: user.savedAttendees,
         ghuruCoins: user.ghuruCoins,
+        marketingOptIn: user.marketingOptIn,
         twoFactorEnabled: user.twoFactorEnabled,
         organizerProfile: user.organizerProfile,
       },
@@ -46,17 +49,96 @@ router.patch('/profile', authenticate, async (req: AuthRequest, res, next) => {
   }
 });
 
+router.get('/coins', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const [user, transactions] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: req.user!.id },
+        select: { ghuruCoins: true },
+      }),
+      prisma.coinTransaction.findMany({
+        where: { userId: req.user!.id },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+      }),
+    ]);
+
+    res.json({
+      balance: user?.ghuruCoins ?? 0,
+      redemptionLive: false,
+      rules: [
+        'Earn 100 Ghuru Coins on account registration.',
+        'Earn 2% of booking total back in Ghuru Coins (minimum 10 Coins) on every confirmed booking.',
+        'Checkout coin redemption is coming soon — earned Coins stay safely banked in your wallet.',
+      ],
+      transactions,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/wishlist', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    const items = await prisma.wishlistItem.findMany({
-      where: { userId: req.user!.id },
-      orderBy: { createdAt: 'desc' },
-    });
+    const now = new Date();
+    const [items, cfg] = await Promise.all([
+      prisma.wishlistItem.findMany({
+        where: { userId: req.user!.id },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.platformConfig.findUnique({
+        where: { key: 'default' },
+        select: { commissionPercent: true, convenienceFeePercent: true, gstPercent: true },
+      }),
+    ]);
     const eventIds = items.map((i) => i.eventMongoId);
-    const events =
-      eventIds.length > 0
-        ? withMongoIds(await prisma.event.findMany({ where: { id: { in: eventIds } } }))
-        : [];
+    if (eventIds.length === 0) {
+      res.json({ wishlistIds: [], events: [] });
+      return;
+    }
+
+    const [rawEvents, reviewAggs] = await Promise.all([
+      prisma.event.findMany({ where: { id: { in: eventIds } } }),
+      prisma.review.groupBy({
+        by: ['eventId'],
+        where: { eventId: { in: eventIds }, moderationStatus: 'PUBLISHED' },
+        _count: { _all: true },
+        _avg: { rating: true },
+      }),
+    ]);
+    const revMap = new Map(reviewAggs.map((r) => [r.eventId, r]));
+    const feeCfg = {
+      commissionPercent: cfg?.commissionPercent ?? 8.0,
+      convenienceFeePercent: cfg?.convenienceFeePercent ?? 6.5,
+      gstPercent: cfg?.gstPercent ?? 18.0,
+    };
+
+    const events = withMongoIds(rawEvents).map((ev) => {
+      const stat = revMap.get(ev.id);
+      const tiers = asJsonArray<{ capacity?: number; sold?: number }>(ev.ticketTiers);
+      const remainingCapacity = tiers.reduce(
+        (sum, t) => sum + Math.max(0, (Number(t.capacity) || 0) - (Number(t.sold) || 0)),
+        0
+      );
+      const isEnded = Boolean(ev.startAt && new Date(ev.startAt) <= now);
+      const isSoldOut = ev.availabilityStatus === 'SOLD_OUT' || remainingCapacity <= 0;
+      const minAllInPriceInr =
+        ev.minPriceInr > 0
+          ? computeOrderFeeSnapshot({ subtotalInr: ev.minPriceInr, ...feeCfg })
+              .totalBeforeDiscountInr
+          : 0;
+      return {
+        ...ev,
+        distanceKm: null,
+        ratingCount: stat?._count._all ?? 0,
+        ratingAvg: stat?._avg.rating ? Number(stat._avg.rating.toFixed(1)) : 0,
+        remainingCapacity,
+        isEnded,
+        isSoldOut,
+        minAllInPriceInr,
+      };
+    });
+
     res.json({ wishlistIds: eventIds, events });
   } catch (err) {
     next(err);
@@ -157,6 +239,85 @@ router.patch('/notifications/:id/read', authenticate, async (req: AuthRequest, r
       data: { read: true },
     });
     res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/reviews/my', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const [myReviews, confirmedBookings] = await Promise.all([
+      prisma.review.findMany({
+        where: { userPgId: req.user!.id },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.booking.findMany({
+        where: { userId: req.user!.id, status: 'CONFIRMED' },
+        select: { eventMongoId: true, eventTitle: true, sessionDate: true, bookingCode: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const seen = new Set<string>();
+    const eligibleEvents: Array<{ eventId: string; title: string; bookingCode: string; sessionDate: string }> = [];
+    for (const b of confirmedBookings) {
+      if (!seen.has(b.eventMongoId)) {
+        seen.add(b.eventMongoId);
+        eligibleEvents.push({
+          eventId: b.eventMongoId,
+          title: b.eventTitle,
+          bookingCode: b.bookingCode,
+          sessionDate: b.sessionDate,
+        });
+      }
+    }
+
+    res.json({
+      reviews: withMongoIds(myReviews),
+      eligibleEvents,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/reviews/:id', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const reviewId = String(req.params.id);
+    const existing = await prisma.review.findUnique({ where: { id: reviewId } });
+    if (!existing || existing.userPgId !== req.user!.id) {
+      res.status(404).json({ error: 'Review not found' });
+      return;
+    }
+
+    const ageDays = (Date.now() - new Date(existing.createdAt).getTime()) / (1000 * 60 * 60 * 24);
+    if (ageDays > 30) {
+      res.status(400).json({ error: 'The 30-day edit window for this review has closed.' });
+      return;
+    }
+
+    const { rating, title, comment } = req.body;
+    const nextRating = rating !== undefined ? Math.min(5, Math.max(1, Number(rating))) : existing.rating;
+    const nextTitle = title !== undefined ? String(title).trim() : existing.title;
+    const nextComment = comment !== undefined ? String(comment).trim() : existing.comment;
+    if (!nextComment) {
+      res.status(400).json({ error: 'Review comment cannot be empty.' });
+      return;
+    }
+
+    const scan = scanReviewTextForFlags(`${nextTitle} ${nextComment}`);
+    const updated = await prisma.review.update({
+      where: { id: existing.id },
+      data: {
+        rating: nextRating,
+        title: nextTitle,
+        comment: nextComment,
+        moderationStatus: scan.flagged ? 'FLAGGED' : 'PUBLISHED',
+        autoFlagReasons: scan.reasons,
+      },
+    });
+    const ratingSummary = await recalculateEventRating(existing.eventId);
+    res.json({ review: withMongoId(updated), ...ratingSummary });
   } catch (err) {
     next(err);
   }

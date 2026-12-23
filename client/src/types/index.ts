@@ -26,6 +26,7 @@ export interface User {
   savedAttendees: Array<{ name: string; email: string; phone: string }>;
   ghuruCoins: number;
   twoFactorEnabled: boolean;
+  marketingOptIn?: boolean;
   adminSubRole?: string | null;
   permissions?: string[];
   organizerProfile?: OrganizerProfile | null;
@@ -206,5 +207,16 @@ export interface BookingRecord {
     title: string;
     coverImage: string;
     slug: string;
+    startAt?: string | null;
+    refundPolicy?: string | null;
   } | null;
+}
+
+export interface CoinTransactionDoc {
+  id: string;
+  delta: number;
+  balanceAfter: number;
+  reason: string;
+  bookingId?: string | null;
+  createdAt: string;
 }

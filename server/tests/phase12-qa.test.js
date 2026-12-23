@@ -739,3 +739,31 @@ test('Phase 5 Booking Money Safety: idempotency, Razorpay order/signature helper
   });
   assert.equal(badRelease.status, 400);
 });
+
+test('Phase 6 Account, Coins, Reviews & Forgot-Password Guards: auth & validation enforced server-side', async () => {
+  // Invalid email rejected on forgot-password
+  const badForgot = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'bad' }),
+  });
+  assert.equal(badForgot.status, 400);
+
+  // Valid email returns honest 503 when email provider isn't configured (or 200 when configured)
+  const forgotRes = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'user@example.com' }),
+  });
+  assert.ok([200, 503].includes(forgotRes.status));
+
+  // Protected account endpoints reject guests with 401
+  for (const [method, url] of [
+    ['GET', '/api/users/coins'],
+    ['GET', '/api/users/reviews/my'],
+    ['PATCH', '/api/users/reviews/rev-1'],
+  ]) {
+    const res = await fetch(`${baseUrl}${url}`, { method });
+    assert.equal(res.status, 401, `Expected 401 for guest on ${method} ${url}`);
+  }
+});

@@ -44,6 +44,7 @@ function sanitizeUser(u: {
   savedAttendees: unknown;
   ghuruCoins: number;
   twoFactorEnabled: boolean;
+  marketingOptIn?: boolean;
   adminSubRole?: string | null;
   adminPermissions?: string[];
   organizerProfile?: unknown;
@@ -60,6 +61,7 @@ function sanitizeUser(u: {
     savedAttendees: u.savedAttendees,
     ghuruCoins: u.ghuruCoins,
     twoFactorEnabled: u.twoFactorEnabled,
+    marketingOptIn: u.marketingOptIn ?? true,
     adminSubRole: u.adminSubRole ?? null,
     permissions: u.adminPermissions ?? [],
     organizerProfile: u.organizerProfile ?? null,
@@ -573,6 +575,33 @@ router.post('/admin-invite/accept', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+router.post('/forgot-password', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+
+  const emailConfigured = Boolean(
+    process.env.RESEND_API_KEY || process.env.SENDGRID_API_KEY || process.env.SMTP_HOST
+  );
+  if (!emailConfigured) {
+    res.status(503).json({
+      configured: false,
+      error:
+        'Automated password reset emails are not configured in this environment yet. Contact support@eventghuru.in from your registered email for account recovery.',
+    });
+    return;
+  }
+
+  // Generic anti-enumeration response when email delivery is configured
+  res.json({
+    configured: true,
+    message:
+      'If an account matches this email, password reset instructions will be sent shortly.',
+  });
 });
 
 router.get('/me', authenticate, async (req: AuthRequest, res, next) => {

@@ -16,6 +16,29 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotStatus, setForgotStatus] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotBusy(true);
+    setForgotStatus('');
+    try {
+      const res = await apiFetch<{ message?: string }>('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: forgotEmail }),
+      });
+      setForgotStatus(
+        res.message || 'If an account matches this email, recovery steps will be sent shortly.'
+      );
+    } catch (err) {
+      setForgotStatus(err instanceof Error ? err.message : 'Unable to send reset request');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,10 +159,46 @@ export function LoginPage() {
               Create Profile
             </Link>
           </span>
-          <Link to="/help" className="text-muted-text hover:text-main-text">
-            Need help signing in?
-          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setForgotOpen((o) => !o);
+              if (!forgotEmail && email) setForgotEmail(email);
+            }}
+            className="text-muted-text hover:text-electric-purple hover:underline"
+          >
+            Forgot password?
+          </button>
         </div>
+
+        {forgotOpen && (
+          <form
+            onSubmit={handleForgotPassword}
+            className="mt-md p-md rounded-md bg-page-bg border border-border-line flex flex-col gap-xs"
+          >
+            <p className="font-label text-label-md text-main-text">Password Recovery</p>
+            <div className="flex flex-col sm:flex-row gap-xs">
+              <input
+                type="email"
+                required
+                value={forgotEmail}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                placeholder="Enter registered email"
+                className="flex-1 h-[44px] px-sm rounded-md border border-border-line bg-card-surface"
+              />
+              <button
+                type="submit"
+                disabled={forgotBusy}
+                className="min-h-[44px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-sm shrink-0"
+              >
+                {forgotBusy ? 'Sending...' : 'Request Reset'}
+              </button>
+            </div>
+            {forgotStatus && (
+              <p className="font-body text-label-sm text-muted-text">{forgotStatus}</p>
+            )}
+          </form>
+        )}
       </div>
     </div>
   );
