@@ -767,3 +767,36 @@ test('Phase 6 Account, Coins, Reviews & Forgot-Password Guards: auth & validatio
     assert.equal(res.status, 401, `Expected 401 for guest on ${method} ${url}`);
   }
 });
+
+test('Phase 7 Organizer Studio Guards: guest 401 and customer 403 enforced across endpoints', async () => {
+  const userToken = signToken({
+    id: 'usr-regular-1',
+    email: 'regular@example.com',
+    name: 'Regular Customer',
+    role: 'USER',
+    tokenVersion: 0,
+  });
+
+  const endpoints = [
+    ['GET', '/api/organizer/dashboard'],
+    ['GET', '/api/organizer/events/evt-1'],
+    ['GET', '/api/organizer/promos'],
+    ['POST', '/api/organizer/promos'],
+    ['PATCH', '/api/organizer/promos/prm-1'],
+    ['POST', '/api/organizer/broadcast'],
+    ['POST', '/api/organizer/scanner/verify'],
+    ['POST', '/api/organizer/refunds/ref-1/decision'],
+  ];
+
+  for (const [method, url] of endpoints) {
+    const guestRes = await fetch(`${baseUrl}${url}`, { method });
+    assert.equal(guestRes.status, 401, `Expected 401 for guest on ${method} ${url}`);
+
+    const custRes = await fetch(`${baseUrl}${url}`, {
+      method,
+      headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify({}),
+    });
+    assert.equal(custRes.status, 403, `Expected 403 for USER on ${method} ${url}`);
+  }
+});

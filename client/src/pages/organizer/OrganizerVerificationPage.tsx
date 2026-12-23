@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { OrganizerLayout } from '../../components/layout/OrganizerLayout';
 import { StatusPill } from '../../components/ui/StatusPill';
+import { CardSkeleton } from '../../components/ui/StateViews';
 import { Button, INPUT_CLASS } from '../../components/ui/Primitives';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -68,12 +69,14 @@ export function OrganizerVerificationPage() {
   const [uploadMimeType, setUploadMimeType] = useState('');
   const [uploadBase64, setUploadBase64] = useState('');
 
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const loadKyc = async () => {
+    setLoading(true);
     try {
       const res = await apiFetch<{ organizerProfile: OrgKycProfile | null; documents: KycDoc[] }>(
         '/organizer/kyc/documents'
@@ -94,6 +97,8 @@ export function OrganizerVerificationPage() {
       setDocuments(res.documents || []);
     } catch {
       // Unauthenticated or initial state before profile creation
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -226,6 +231,10 @@ export function OrganizerVerificationPage() {
           className="bg-card-surface border border-border-line rounded-lg p-lg space-y-md"
         >
           <h2 className="font-headline text-title-md text-main-text">Business &amp; Payout Bank Profile</h2>
+          {loading ? (
+            <CardSkeleton count={1} />
+          ) : (
+            <>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-md">
             <label className="text-sm">
               <span className="block font-label text-label-md text-main-text mb-micro">Brand Name *</span>
@@ -319,11 +328,18 @@ export function OrganizerVerificationPage() {
           <Button type="submit" variant="primary" size="md" disabled={saving}>
             {saving ? 'Saving...' : 'Save & Submit KYC Profile'}
           </Button>
+            </>
+          )}
         </form>
 
         {/* Per-Document Status + Re-upload Workbench */}
         <div className="bg-card-surface border border-border-line rounded-lg p-lg space-y-md">
           <h2 className="font-headline text-title-md text-main-text">Verification Documents Checklist</h2>
+          {documents.length === 0 && (
+            <p className="font-body text-label-md text-muted-text">
+              Save your Business &amp; Payout Bank Profile above to generate your verification checklist, then upload each document below.
+            </p>
+          )}
           {documents.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-sm">
               {documents.map((doc) => (

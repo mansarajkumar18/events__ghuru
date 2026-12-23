@@ -307,51 +307,222 @@ router.post('/kyc', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req:
 
 router.get('/dashboard', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
-    const orgFilter = req.user!.role === 'ADMIN' ? {} : { organizerPgId: req.user!.id };
-    const events = withMongoIds(
-      await prisma.event.findMany({ where: orgFilter, orderBy: { createdAt: 'desc' } })
-    );
+    const isAdmin = req.user!.role === 'ADMIN';
+    const orgFilter = isAdmin ? {} : { organizerPgId: req.user!.id };
+    const [rawEvents, orgProfile] = await Promise.all([
+      prisma.event.findMany({ where: orgFilter, orderBy: { createdAt: 'desc' } }),
+      prisma.organizerProfile.findUnique({
+        where: { userId: req.user!.id },
+        include: {
+          documents: { orderBy: { createdAt: 'asc' } },
+          payouts: { orderBy: { createdAt: 'desc' } },
+          ledgerEntries: { orderBy: { createdAt: 'desc' }, take: 50 },
+        },
+      }),
+    ]);
+    const events = withMongoIds(rawEvents);
     const eventIds = events.map((e) => e.id);
 
-    const bookings = await prisma.booking.findMany({
-      where: eventIds.length ? { eventMongoId: { in: eventIds } } : { id: '__none__' },
-      include: { tickets: true },
-      orderBy: { createdAt: 'desc' },
-    });
+    const [bookings, refunds, payableBreakdown] = await Promise.all([
+      prisma.booking.findMany({
+        where: eventIds.length ? { eventMongoId: { in: eventIds } } : { id: '__none__' },
+        include: { tickets: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.refund.findMany({
+        where: eventIds.length ? { booking: { eventMongoId: { in: eventIds } } } : { id: '__none__' },
+        select: { id: true, status: true, amountInr: true },
+      }),
+      !isAdmin && orgProfile
+        ? getOrganizerPayableSummary(req.user!.id).catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
-    const totalRevenue = bookings.reduce((s, b) => s + b.totalInr, 0);
-    const ticketsSold = bookings.reduce((s, b) => s + b.tickets.length, 0);
-    const checkedInCount = bookings.reduce(
+    const confirmedBookings = bookings.filter((b) => b.status === 'CONFIRMED');
+    const grossTicketSalesInr = confirmedBookings.reduce((s, b) => s + b.subtotalInr, 0);
+    const totalCollectedInr = confirmedBookings.reduce((s, b) => s + b.totalInr, 0);
+    const ticketsSold = confirmedBookings.reduce((s, b) => s + b.tickets.length, 0);
+    const checkedInCount = confirmedBookings.reduce(
       (s, b) => s + b.tickets.filter((t) => t.status === 'USED').length,
       0
     );
+    const refundsProcessedInr = refunds
+      .filter((r) => r.status === 'PROCESSED')
+      .reduce((s, r) => s + r.amountInr, 0);
+    const pendingRefundsCount = refunds.filter((r) => r.status === 'PENDING').length;
 
-    const orgProfile = await prisma.organizerProfile.findUnique({
-      where: { userId: req.user!.id },
-      include: {
-        payouts: { orderBy: { createdAt: 'desc' } },
-        ledgerEntries: { orderBy: { createdAt: 'desc' }, take: 50 },
-      },
-    });
+    // Daily confirmed sales series (IST YYYY-MM-DD, last 7 active days)
+    const seriesMap = new Map<string, { dateKey: string; label: string; revenueInr: number; tickets: number; orders: number }>();
+    for (const b of confirmedBookings) {
+      const dt = new Date(b.createdAt);
+      const dateKey = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const label = dt.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
+      const cur = seriesMap.get(dateKey) || { dateKey, label, revenueInr: 0, tickets: 0, orders: 0 };
+      cur.revenueInr += b.subtotalInr;
+      cur.tickets += b.tickets.length;
+      cur.orders += 1;
+      seriesMap.set(dateKey, cur);
+    }
+    const salesSeries = Array.from(seriesMap.values())
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+      .slice(-7);
+
+    // Real action items for organizer dashboard
+    const actionItems: Array<{ id: string; severity: 'HIGH' | 'MEDIUM' | 'INFO'; title: string; detail: string; link: string; ctaLabel: string }> = [];
+    if (!orgProfile) {
+      actionItems.push({
+        id: 'kyc-missing',
+        severity: 'HIGH',
+        title: 'Complete Business KYC Verification',
+        detail: 'Required before publishing paid events or unlocking bank payouts.',
+        link: '/organizer/kyc',
+        ctaLabel: 'Start KYC',
+      });
+    } else if (orgProfile.status === 'SUSPENDED') {
+      actionItems.push({
+        id: 'org-suspended',
+        severity: 'HIGH',
+        title: 'Account Suspended',
+        detail: orgProfile.suspendedReason || 'New event submissions and payouts are paused.',
+        link: '/contact',
+        ctaLabel: 'Contact Support',
+      });
+    } else if (orgProfile.kycStatus !== 'VERIFIED') {
+      actionItems.push({
+        id: 'kyc-pending',
+        severity: orgProfile.kycStatus === 'REJECTED' ? 'HIGH' : 'MEDIUM',
+        title: orgProfile.kycStatus === 'REJECTED' ? 'KYC Rejected — Action Needed' : 'KYC Verification Pending',
+        detail: orgProfile.kycNotes || 'Paid events and payouts unlock once Admin approves your verification.',
+        link: '/organizer/kyc',
+        ctaLabel: 'Review KYC',
+      });
+    }
+    const reuploadDocs = (orgProfile?.documents ?? []).filter(
+      (d) => d.status === 'REJECTED' || d.status === 'REUPLOAD_REQUIRED'
+    );
+    if (reuploadDocs.length > 0) {
+      actionItems.push({
+        id: 'kyc-docs',
+        severity: 'HIGH',
+        title: `${reuploadDocs.length} KYC Document${reuploadDocs.length === 1 ? '' : 's'} Need Re-upload`,
+        detail: reuploadDocs.map((d) => d.label).join(', '),
+        link: '/organizer/kyc',
+        ctaLabel: 'Upload Docs',
+      });
+    }
+    if (pendingRefundsCount > 0) {
+      actionItems.push({
+        id: 'refunds-pending',
+        severity: 'MEDIUM',
+        title: `${pendingRefundsCount} Refund Request${pendingRefundsCount === 1 ? '' : 's'} Pending`,
+        detail: 'Review attendee cancellations against your event refund policy.',
+        link: '/organizer/payouts',
+        ctaLabel: 'Review Refunds',
+      });
+    }
+    const changesRequestedEvents = events.filter((e) => e.status === 'CHANGES_REQUESTED');
+    for (const ev of changesRequestedEvents.slice(0, 2)) {
+      actionItems.push({
+        id: `ev-changes-${ev.id}`,
+        severity: 'HIGH',
+        title: `Changes Requested: ${ev.title}`,
+        detail: ev.approvalNotes || 'Update event details and resubmit for approval.',
+        link: `/organizer/create-event?edit=${ev.id}`,
+        ctaLabel: 'Edit Event',
+      });
+    }
+    for (const ev of events.filter((e) => e.status === 'LIVE')) {
+      const tiers = Array.isArray(ev.ticketTiers)
+        ? (ev.ticketTiers as Array<{ name?: string; capacity?: number; sold?: number }>)
+        : [];
+      for (const t of tiers) {
+        const cap = Number(t.capacity) || 0;
+        const sold = Number(t.sold) || 0;
+        const rem = Math.max(0, cap - sold);
+        if (cap > 0 && (rem === 0 || rem <= Math.max(5, Math.floor(cap * 0.15)))) {
+          actionItems.push({
+            id: `low-inv-${ev.id}-${t.name}`,
+            severity: rem === 0 ? 'HIGH' : 'MEDIUM',
+            title: rem === 0 ? `Sold Out Tier: ${t.name}` : `Low Inventory: ${t.name} (${rem} left)`,
+            detail: ev.title,
+            link: '/organizer/pricing',
+            ctaLabel: 'Manage Tiers',
+          });
+          break;
+        }
+      }
+    }
+
+    const payoutBlockedReason =
+      orgProfile?.status === 'SUSPENDED'
+        ? `Payouts paused while organizer account is suspended${orgProfile.suspendedReason ? ` (${orgProfile.suspendedReason})` : ''}`
+        : orgProfile?.kycStatus !== 'VERIFIED'
+          ? 'Payouts locked until organizer KYC is verified'
+          : orgProfile?.payoutHoldUntil && orgProfile.payoutHoldUntil > new Date()
+            ? `48-hour payout security hold active until ${orgProfile.payoutHoldUntil.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`
+            : null;
+
+    const scheduledPayout = orgProfile?.payouts.find((p) => p.status === 'SCHEDULED') ?? null;
+    const netPayableInr = payableBreakdown?.netPayableInr ?? 0;
+    const nextPayout = scheduledPayout
+      ? {
+          payoutRef: scheduledPayout.payoutRef,
+          amountInr: scheduledPayout.amountInr,
+          periodLabel: scheduledPayout.periodLabel,
+          status: scheduledPayout.status,
+        }
+      : {
+          payoutRef: netPayableInr > 0 ? 'ELIGIBLE-LEDGER' : 'NONE',
+          amountInr: payoutBlockedReason ? 0 : netPayableInr,
+          periodLabel: payoutBlockedReason
+            ? payoutBlockedReason
+            : payableBreakdown?.belowThreshold
+              ? `Carried forward (below ₹${payableBreakdown.policy.minimumPayoutThresholdInr} min)`
+              : netPayableInr > 0
+                ? 'Eligible Net Payable (matches Admin Finance)'
+                : 'No settled balance payable yet',
+          status: payoutBlockedReason ? 'LOCKED' : netPayableInr > 0 ? 'ELIGIBLE' : 'NONE',
+        };
 
     res.json({
       organizerProfile: orgProfile,
       kpis: {
-        totalRevenueInr: totalRevenue,
+        totalRevenueInr: grossTicketSalesInr,
+        totalCollectedInr,
         ticketsSold,
-        totalBookings: bookings.length,
+        totalBookings: confirmedBookings.length,
         checkedInCount,
         liveEventsCount: events.filter((e) => e.status === 'LIVE').length,
+        pendingApprovalCount: events.filter((e) => e.status === 'PENDING_APPROVAL').length,
+        refundsProcessedInr,
+        pendingRefundsCount,
+        netPayableInr,
       },
+      payableBreakdown,
+      payoutBlockedReason,
+      salesSeries,
+      actionItems,
       events,
-      recentBookings: bookings.slice(0, 12),
-      nextPayout: orgProfile?.payouts.find((p) => p.status === 'SCHEDULED') ?? {
-        payoutRef: 'PAY-NEXT-FRI',
-        amountInr: Math.round(totalRevenue * 0.92),
-        periodLabel: 'This Friday Settlement',
-        status: 'SCHEDULED',
-      },
+      recentBookings: confirmedBookings.slice(0, 12),
+      nextPayout,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/events/:eventId', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
+  try {
+    const event = await prisma.event.findUnique({ where: { id: String(req.params.eventId) } });
+    if (!event) {
+      res.status(404).json({ error: 'Event not found' });
+      return;
+    }
+    if (req.user!.role !== 'ADMIN' && event.organizerPgId !== req.user!.id) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    res.json({ event: withMongoId(event) });
   } catch (err) {
     next(err);
   }
@@ -430,9 +601,21 @@ router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
       publishMode,
     } = req.body;
 
-    if (!title || !category || !city || !venueName || !description) {
-      res.status(400).json({ error: 'Title, category, city, venue, and description are required' });
+    if (!title || String(title).trim().length < 3 || !category || !city || !venueName || String(venueName).trim().length < 2 || !description || String(description).trim().length < 20) {
+      res.status(400).json({ error: 'Title (min 3 chars), category, city, venue, and description (min 20 chars) are required' });
       return;
+    }
+
+    if (req.body.startAt) {
+      const parsedStart = new Date(req.body.startAt);
+      if (Number.isNaN(parsedStart.getTime())) {
+        res.status(400).json({ error: 'Invalid event start date/time' });
+        return;
+      }
+      if (publishMode !== 'DRAFT' && parsedStart.getTime() < Date.now()) {
+        res.status(400).json({ error: 'Event start date/time must be in the future before submitting for approval' });
+        return;
+      }
     }
 
     const orgProfile = await prisma.organizerProfile.findUnique({
@@ -465,10 +648,10 @@ router.post('/events', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (r
     ).map((t: Record<string, unknown>, idx: number) => ({
       ...t,
       tierId: String(t.tierId || `tier-${idx + 1}`),
-      name: String(t.name || `Tier ${idx + 1}`),
-      priceInr: Number(t.priceInr) || 0,
+      name: String(t.name || `Tier ${idx + 1}`).trim(),
+      priceInr: Math.max(0, Number(t.priceInr) || 0),
       capacity: Math.max(1, Number(t.capacity) || 100),
-      sold: Number(t.sold) || 0,
+      sold: Math.max(0, Number(t.sold) || 0),
     }));
 
     const minPriceInr = Math.min(...tiers.map((t: { priceInr: number }) => Number(t.priceInr) || 0));
@@ -794,8 +977,14 @@ router.patch('/events/:eventId/pricing', authenticate, requireRole('ORGANIZER', 
 router.get('/promos', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const orgProfile = await prisma.organizerProfile.findUnique({ where: { userId: req.user!.id } });
+    const whereClause =
+      req.user!.role === 'ADMIN'
+        ? orgProfile
+          ? { organizerId: orgProfile.id }
+          : {}
+        : { organizerId: orgProfile?.id ?? '__none__' };
     const promos = await prisma.promoCode.findMany({
-      where: orgProfile ? { organizerId: orgProfile.id } : {},
+      where: whereClause,
       orderBy: { createdAt: 'desc' },
     });
     res.json({ promos });
@@ -807,23 +996,69 @@ router.get('/promos', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (re
 router.post('/promos', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const { code, eventMongoId, discountType, discountValue, maxDiscountInr, usageLimit } = req.body;
-    if (!code || !discountValue) {
-      res.status(400).json({ error: 'Promo code and discount value are required' });
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const numericVal = Number(discountValue);
+    const kind = discountType === 'FLAT' ? 'FLAT' : 'PERCENT';
+    if (cleanCode.length < 3) {
+      res.status(400).json({ error: 'Promo code must be at least 3 characters' });
       return;
+    }
+    if (!Number.isFinite(numericVal) || numericVal <= 0) {
+      res.status(400).json({ error: 'Discount value must be greater than 0' });
+      return;
+    }
+    if (kind === 'PERCENT' && numericVal > 90) {
+      res.status(400).json({ error: 'Percentage discount cannot exceed 90%' });
+      return;
+    }
+    if (eventMongoId && req.user!.role !== 'ADMIN') {
+      const ev = await prisma.event.findUnique({ where: { id: String(eventMongoId) }, select: { organizerPgId: true } });
+      if (!ev || ev.organizerPgId !== req.user!.id) {
+        res.status(403).json({ error: 'Cannot create promo code for an event you do not own' });
+        return;
+      }
     }
     const orgProfile = await prisma.organizerProfile.findUnique({ where: { userId: req.user!.id } });
     const promo = await prisma.promoCode.create({
       data: {
-        code: String(code).trim().toUpperCase(),
+        code: cleanCode,
         eventMongoId: eventMongoId || null,
         organizerId: orgProfile?.id || null,
-        discountType: discountType === 'FLAT' ? 'FLAT' : 'PERCENT',
-        discountValue: Number(discountValue),
+        discountType: kind,
+        discountValue: numericVal,
         maxDiscountInr: maxDiscountInr ? Number(maxDiscountInr) : null,
-        usageLimit: Number(usageLimit) || 500,
+        usageLimit: Math.max(1, Number(usageLimit) || 500),
       },
     });
     res.status(201).json({ promo });
+  } catch (err: unknown) {
+    if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'P2002') {
+      res.status(400).json({ error: 'A promo code with that name already exists' });
+      return;
+    }
+    next(err);
+  }
+});
+
+router.patch('/promos/:promoId', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
+  try {
+    const promo = await prisma.promoCode.findUnique({ where: { id: String(req.params.promoId) } });
+    if (!promo) {
+      res.status(404).json({ error: 'Promo code not found' });
+      return;
+    }
+    if (req.user!.role !== 'ADMIN') {
+      const orgProfile = await prisma.organizerProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!orgProfile || promo.organizerId !== orgProfile.id) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+    }
+    const updated = await prisma.promoCode.update({
+      where: { id: promo.id },
+      data: { active: req.body.active !== undefined ? Boolean(req.body.active) : !promo.active },
+    });
+    res.json({ promo: updated });
   } catch (err) {
     next(err);
   }
@@ -861,8 +1096,25 @@ router.post('/broadcast', authenticate, requireRole('ORGANIZER', 'ADMIN'), async
       return;
     }
 
+    const isAdmin = req.user!.role === 'ADMIN';
+    let targetEventIds: string[];
+    if (eventId) {
+      const ev = await prisma.event.findUnique({ where: { id: String(eventId) }, select: { id: true, organizerPgId: true } });
+      if (!ev || (!isAdmin && ev.organizerPgId !== req.user!.id)) {
+        res.status(403).json({ error: 'Forbidden — event does not belong to your organizer account' });
+        return;
+      }
+      targetEventIds = [ev.id];
+    } else {
+      const orgEvents = await prisma.event.findMany({
+        where: isAdmin ? {} : { organizerPgId: req.user!.id },
+        select: { id: true },
+      });
+      targetEventIds = orgEvents.map((e) => e.id);
+    }
+
     const bookings = await prisma.booking.findMany({
-      where: eventId ? { eventMongoId: String(eventId) } : {},
+      where: targetEventIds.length ? { eventMongoId: { in: targetEventIds }, status: 'CONFIRMED' } : { id: '__none__' },
       select: { userId: true },
     });
 
@@ -873,8 +1125,8 @@ router.post('/broadcast', authenticate, requireRole('ORGANIZER', 'ADMIN'), async
           userPgId: uid,
           roleScope: 'USER',
           type: 'ORGANIZER',
-          title: String(title),
-          message: String(message),
+          title: String(title).trim().slice(0, 140),
+          message: String(message).trim().slice(0, 500),
           actionLabel: 'My Bookings',
           link: '/my-bookings',
         })),
@@ -921,11 +1173,20 @@ router.post('/scanner/verify', authenticate, requireRole('ORGANIZER', 'ADMIN'), 
       return;
     }
 
-    if (ticket.status === 'CANCELLED') {
+    if (req.user!.role !== 'ADMIN' && ticket.booking.organizerPgId !== req.user!.id) {
+      res.status(403).json({
+        valid: false,
+        status: 'WRONG_ORGANIZER',
+        message: 'This ticket belongs to a different organizer event',
+      });
+      return;
+    }
+
+    if (ticket.booking.status !== 'CONFIRMED' || ticket.status === 'CANCELLED') {
       res.status(400).json({
         valid: false,
         status: 'CANCELLED',
-        message: 'Ticket has been cancelled or refunded',
+        message: 'Ticket is not active (booking cancelled, refunded, or unpaid)',
         ticket,
       });
       return;
@@ -1025,6 +1286,27 @@ router.post('/refunds/:refundId/decision', authenticate, requireRole('ORGANIZER'
   try {
     const refundId = String(req.params.refundId);
     const { decision, note } = req.body;
+    if (decision !== 'APPROVE' && decision !== 'REJECT') {
+      res.status(400).json({ error: 'Decision must be APPROVE or REJECT' });
+      return;
+    }
+    const existing = await prisma.refund.findUnique({
+      where: { id: refundId },
+      include: { booking: { select: { organizerPgId: true } } },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Refund request not found' });
+      return;
+    }
+    if (req.user!.role !== 'ADMIN' && existing.booking.organizerPgId !== req.user!.id) {
+      res.status(403).json({ error: 'Forbidden — refund does not belong to your event' });
+      return;
+    }
+    if (existing.status !== 'PENDING') {
+      res.status(400).json({ error: `Refund is already ${existing.status}` });
+      return;
+    }
+
     const approve = decision === 'APPROVE';
 
     const refund = await prisma.$transaction(async (tx) => {

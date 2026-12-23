@@ -102,7 +102,7 @@ export interface EventDoc {
   startAt?: string | null;
   timeBucket: string;
   availabilityStatus: 'AVAILABLE' | 'FAST_FILLING' | 'ALMOST_SOLD_OUT' | 'SOLD_OUT';
-  status: 'DRAFT' | 'PENDING_APPROVAL' | 'LIVE' | 'REJECTED' | 'FLAGGED';
+  status: 'DRAFT' | 'PENDING_APPROVAL' | 'CHANGES_REQUESTED' | 'SCHEDULED' | 'LIVE' | 'REJECTED' | 'FLAGGED';
   isEnded?: boolean;
   isSoldOut?: boolean;
   remainingCapacity?: number;
