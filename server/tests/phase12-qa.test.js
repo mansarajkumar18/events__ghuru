@@ -613,3 +613,40 @@ test('Phase 2 Media Pipeline: organizer media upload enforces RBAC + MIME/size v
   const missingMedia = await fetch(`${baseUrl}/api/events/media/nonexistent-id-123`);
   assert.ok([404, 503].includes(missingMedia.status));
 });
+
+test('Phase 3 Discovery & Map Helpers: haversine distance, fuzzy typo matching, IST date windows, and suggestions endpoint route', async () => {
+  const { haversineKm, matchesFuzzyQuery, resolveDateFilterWindow } = await import(
+    '../dist/routes/events.js'
+  );
+
+  // Haversine between YMCA Nandanam (13.0285, 80.2403) and Music Academy (13.0319, 80.2546) ~1.6 km
+  const dist = haversineKm(13.0285, 80.2403, 13.0319, 80.2546);
+  assert.ok(dist > 1.2 && dist < 2.2, `Expected ~1.6 km, got ${dist}`);
+  assert.equal(haversineKm(13.0285, 80.2403, 13.0285, 80.2403), 0);
+
+  // Fuzzy typo matching catches 1-2 character typos ("Comdey" -> Comedy, "Anirud" -> Anirudh)
+  const sampleEv = {
+    title: 'Anirudh Live in Chennai',
+    category: 'Concerts',
+    venueName: 'YMCA Grounds',
+    neighborhood: 'Nandanam',
+    city: 'Chennai',
+    organizerName: 'Noise & Grains',
+  };
+  assert.equal(matchesFuzzyQuery(sampleEv, 'Anirud'), true);
+  assert.equal(matchesFuzzyQuery({ ...sampleEv, category: 'Comedy' }, 'Comdey'), true);
+  assert.equal(matchesFuzzyQuery(sampleEv, 'ZzzNoMatch'), false);
+
+  // Date presets return valid gte <= lte Date windows
+  for (const preset of ['TODAY', 'TOMORROW', 'THIS_WEEKEND', 'THIS_MONTH']) {
+    const win = resolveDateFilterWindow(preset);
+    assert.ok(win && win.gte instanceof Date && win.lte instanceof Date);
+    assert.ok(win.gte <= win.lte, `Expected valid window for ${preset}`);
+  }
+  const custom = resolveDateFilterWindow(undefined, '2026-06-01', '2026-06-05');
+  assert.ok(custom && custom.gte < custom.lte);
+
+  // /api/events/suggestions route is registered before /:idOrSlug (returns 200 or 503 if DB offline, never 404)
+  const sugRes = await fetch(`${baseUrl}/api/events/suggestions?q=Anirudh`);
+  assert.notEqual(sugRes.status, 404);
+});

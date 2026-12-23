@@ -9,6 +9,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const rawReturnTo = params.get('returnTo') || '';
+  const reason = params.get('reason') || '';
   const safeReturnTo = rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//') ? rawReturnTo : '';
 
   const [email, setEmail] = useState('');
@@ -68,6 +69,19 @@ export function LoginPage() {
         <p className="font-body text-body-md text-muted-text mb-md">
           Sign in to your Event Ghuru account
         </p>
+
+        {(reason === 'wishlist' || safeReturnTo) && (
+          <div className="mb-md p-sm rounded-md bg-purple-light/60 border border-electric-purple/25 text-main-text font-body text-label-md flex items-start gap-xs">
+            <span className="material-symbols-outlined text-[18px] text-electric-purple shrink-0 mt-0.5" aria-hidden="true">
+              {reason === 'wishlist' ? 'favorite' : 'info'}
+            </span>
+            <span>
+              {reason === 'wishlist'
+                ? 'Sign in to save events to your Wishlist across devices — we will return you straight back.'
+                : 'Sign in to continue — we will take you straight back to your previous page.'}
+            </span>
+          </div>
+        )}
 
         {error && (
           <div className="mb-md p-sm rounded-md bg-error/15 text-error font-label text-label-md">

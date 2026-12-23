@@ -51,6 +51,14 @@
   font-feature-settings: "tnum";
 }
 
+/* Prevent Tailwind preflight max-width from shrinking OpenStreetMap tiles */
+.leaflet-pane img,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+  max-width: none !important;
+}
+
 @keyframes egShimmer {
   0% {
     background-position: -200% 0;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const CATEGORY_FALLBACK: Record<string, { asset: string; icon: string; gradient: string }> = {
   Concerts: {
@@ -68,6 +68,14 @@ export function EventImage({
   const [currentSrc, setCurrentSrc] = useState(resolvedInitial);
   const [loaded, setLoaded] = useState(false);
   const [failedAll, setFailedAll] = useState(false);
+
+  useEffect(() => {
+    if (currentSrc !== resolvedInitial) {
+      setLoaded(false);
+      setFailedAll(false);
+      setCurrentSrc(resolvedInitial);
+    }
+  }, [resolvedInitial]);
 
   const handleError = () => {
     if (currentSrc !== fallbackMeta.asset) {

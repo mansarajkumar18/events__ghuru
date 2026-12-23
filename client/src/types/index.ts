@@ -70,7 +70,7 @@ export interface EventDoc {
   neighborhood: string;
   venueName: string;
   address: string;
-  distanceKm: number;
+  distanceKm?: number | null;
   lat: number;
   lng: number;
   coverImage: string;

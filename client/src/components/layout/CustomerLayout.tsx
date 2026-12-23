@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useCity, CITIES } from '../../context/CityContext';
 import { useCart } from '../../context/CartContext';
@@ -9,7 +9,19 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
   const { city, setCity } = useCity();
   const { ticketCount } = useCart();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [cityOpen, setCityOpen] = useState(false);
+
+  const handleSelectCity = (nextCity: string) => {
+    setCity(nextCity);
+    setCityOpen(false);
+    if (['/explore', '/search', '/map'].includes(location.pathname)) {
+      const next = new URLSearchParams(searchParams);
+      next.set('city', nextCity);
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   return (
     <div className="bg-page-bg text-main-text font-body min-h-screen flex flex-col">
@@ -49,10 +61,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                     <button
                       key={c}
                       type="button"
-                      onClick={() => {
-                        setCity(c);
-                        setCityOpen(false);
-                      }}
+                      onClick={() => handleSelectCity(c)}
                       className={`w-full text-left px-sm py-xs font-label text-label-md hover:bg-purple-light flex items-center justify-between ${
                         city === c ? 'text-electric-purple bg-purple-light/50' : ''
                       }`}

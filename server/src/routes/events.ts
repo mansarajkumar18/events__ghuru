@@ -11,6 +11,103 @@ function computeRemainingCapacity(ticketTiers: unknown): number {
   return tiers.reduce((sum, t) => sum + Math.max(0, (Number(t.capacity) || 0) - (Number(t.sold) || 0)), 0);
 }
 
+const IST_OFFSET_MS = 5.5 * 3600 * 1000;
+
+function istDayStartUtc(year: number, monthIndex: number, day: number): Date {
+  return new Date(Date.UTC(year, monthIndex, day) - IST_OFFSET_MS);
+}
+
+export function resolveDateFilterWindow(preset?: string, dateFrom?: string, dateTo?: string): { gte: Date; lte: Date } | null {
+  if (dateFrom || dateTo) {
+    const gte = dateFrom ? new Date(`${dateFrom}T00:00:00+05:30`) : new Date(0);
+    const lte = dateTo ? new Date(`${dateTo}T23:59:59.999+05:30`) : new Date('2099-12-31T23:59:59+05:30');
+    if (!Number.isNaN(gte.getTime()) && !Number.isNaN(lte.getTime())) {
+      return { gte, lte };
+    }
+  }
+  if (!preset) return null;
+  const istNow = new Date(Date.now() + IST_OFFSET_MS);
+  const y = istNow.getUTCFullYear();
+  const m = istNow.getUTCMonth();
+  const d = istNow.getUTCDate();
+  const dow = istNow.getUTCDay(); // 0=Sun .. 6=Sat
+
+  if (preset === 'TODAY' || preset === 'TONIGHT') {
+    const gte = istDayStartUtc(y, m, d);
+    return { gte, lte: new Date(gte.getTime() + 86400000 - 1) };
+  }
+  if (preset === 'TOMORROW') {
+    const gte = istDayStartUtc(y, m, d + 1);
+    return { gte, lte: new Date(gte.getTime() + 86400000 - 1) };
+  }
+  if (preset === 'THIS_WEEKEND') {
+    const daysToSat = dow === 6 ? 0 : dow === 0 ? -1 : 6 - dow;
+    const satStart = istDayStartUtc(y, m, d + daysToSat);
+    const sunEnd = new Date(istDayStartUtc(y, m, d + daysToSat + 2).getTime() - 1);
+    return { gte: new Date(Math.max(Date.now(), satStart.getTime())), lte: sunEnd };
+  }
+  if (preset === 'THIS_MONTH') {
+    const gte = istDayStartUtc(y, m, d);
+    const monthEnd = new Date(istDayStartUtc(y, m + 1, 1).getTime() - 1);
+    return { gte, lte: monthEnd };
+  }
+  return null;
+}
+
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c * 10) / 10;
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  const dp: number[] = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] =
+        a[i - 1] === b[j - 1]
+          ? prev
+          : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+export function matchesFuzzyQuery(ev: {
+  title: string;
+  subtitle?: string;
+  category: string;
+  venueName: string;
+  neighborhood?: string;
+  city: string;
+  organizerName: string;
+}, query: string): boolean {
+  const qLower = query.trim().toLowerCase();
+  if (qLower.length < 3) return false;
+  const haystack = `${ev.title} ${ev.category} ${ev.venueName} ${ev.neighborhood || ''} ${ev.city} ${ev.organizerName}`.toLowerCase();
+  if (haystack.includes(qLower)) return true;
+  const words = haystack.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+  const qWords = qLower.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+  if (qWords.length === 0) return false;
+  const maxDist = qLower.length <= 4 ? 1 : 2;
+  return qWords.every((qw) =>
+    words.some((w) => w.startsWith(qw) || levenshtein(qw, w) <= maxDist)
+  );
+}
+
 router.get('/meta', async (req, res, next) => {
   try {
     const now = new Date();
@@ -113,6 +210,80 @@ router.get('/meta', async (req, res, next) => {
   }
 });
 
+router.get('/suggestions', async (req, res, next) => {
+  try {
+    const qRaw = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const cityRaw = typeof req.query.city === 'string' ? req.query.city.trim() : '';
+    const now = new Date();
+    const where: Prisma.EventWhereInput = {
+      status: 'LIVE',
+      OR: [{ startAt: null }, { startAt: { gt: now } }],
+    };
+    if (cityRaw && cityRaw !== 'All') {
+      where.city = cityRaw;
+    }
+
+    const candidates = await prisma.event.findMany({
+      where,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        category: true,
+        city: true,
+        venueName: true,
+        neighborhood: true,
+        organizerName: true,
+        minPriceInr: true,
+        featured: true,
+        trending: true,
+      },
+      orderBy: [{ featured: 'desc' }, { ratingCount: 'desc' }],
+      take: 40,
+    });
+
+    const trending = candidates
+      .filter((e) => e.featured || e.trending)
+      .slice(0, 5)
+      .map((e) => ({ id: e.id, slug: e.slug, title: e.title, category: e.category, city: e.city }));
+
+    if (!qRaw) {
+      const topCategories = Array.from(new Set(candidates.map((c) => c.category))).slice(0, 5);
+      res.json({ suggestions: candidates.slice(0, 5), categories: topCategories, trending });
+      return;
+    }
+
+    const qLower = qRaw.toLowerCase();
+    let matched = candidates.filter((e) =>
+      `${e.title} ${e.category} ${e.venueName} ${e.neighborhood} ${e.city} ${e.organizerName}`
+        .toLowerCase()
+        .includes(qLower)
+    );
+    let typoCorrected = false;
+    if (matched.length === 0 && qRaw.length >= 3) {
+      matched = candidates.filter((e) => matchesFuzzyQuery(e, qRaw));
+      typoCorrected = matched.length > 0;
+    }
+
+    const categories = Array.from(
+      new Set(
+        candidates
+          .map((c) => c.category)
+          .filter((cat) => cat.toLowerCase().includes(qLower) || (qLower.length >= 3 && levenshtein(qLower, cat.toLowerCase()) <= 2))
+      )
+    ).slice(0, 4);
+
+    res.json({
+      suggestions: matched.slice(0, 6),
+      categories,
+      trending,
+      typoCorrected,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/', async (req, res, next) => {
   try {
     const {
@@ -121,19 +292,26 @@ router.get('/', async (req, res, next) => {
       q,
       mood,
       timeBucket,
+      dateFrom,
+      dateTo,
       priceMax,
+      priceMaxStrict,
       freeOnly,
       featured,
       trending,
       includeEnded,
+      userLat,
+      userLng,
+      radiusKm,
       sort = 'popular',
       limit = '50',
     } = req.query;
 
     const now = new Date();
     const where: Prisma.EventWhereInput = { status: 'LIVE' };
+    const andClauses: Prisma.EventWhereInput[] = [];
     if (includeEnded !== 'true') {
-      where.OR = [{ startAt: null }, { startAt: { gt: now } }];
+      andClauses.push({ OR: [{ startAt: null }, { startAt: { gt: now } }] });
     }
 
     if (city && city !== 'All') {
@@ -145,13 +323,37 @@ router.get('/', async (req, res, next) => {
     if (mood) {
       where.moodTags = { has: String(mood) };
     }
-    if (timeBucket) {
-      where.timeBucket = String(timeBucket);
+
+    const dateFromStr = typeof dateFrom === 'string' && dateFrom ? dateFrom : undefined;
+    const dateToStr = typeof dateTo === 'string' && dateTo ? dateTo : undefined;
+    const bucketStr = typeof timeBucket === 'string' && timeBucket ? timeBucket : undefined;
+    const dateWindow = resolveDateFilterWindow(bucketStr, dateFromStr, dateToStr);
+
+    if (dateFromStr || dateToStr) {
+      if (dateWindow) {
+        andClauses.push({ startAt: { gte: dateWindow.gte, lte: dateWindow.lte } });
+      }
+    } else if (bucketStr && bucketStr !== 'ALL') {
+      const legacyBucket = bucketStr === 'TODAY' ? 'TONIGHT' : bucketStr;
+      if (dateWindow) {
+        andClauses.push({
+          OR: [
+            { startAt: { gte: dateWindow.gte, lte: dateWindow.lte } },
+            { timeBucket: legacyBucket },
+          ],
+        });
+      } else {
+        where.timeBucket = legacyBucket;
+      }
     }
+
     if (freeOnly === 'true') {
       where.minPriceInr = 0;
     } else if (priceMax) {
-      where.minPriceInr = { lte: Number(priceMax) };
+      const cap = Number(priceMax);
+      if (Number.isFinite(cap)) {
+        where.minPriceInr = priceMaxStrict === 'true' ? { lt: cap } : { lte: cap };
+      }
     }
     if (featured === 'true') {
       where.featured = true;
@@ -159,20 +361,28 @@ router.get('/', async (req, res, next) => {
     if (trending === 'true') {
       where.trending = true;
     }
-    if (q && String(q).trim()) {
-      const term = String(q).trim();
-      const searchFilter: Prisma.EventWhereInput = {
+
+    const baseWhere: Prisma.EventWhereInput = {
+      ...where,
+      ...(andClauses.length > 0 ? { AND: [...andClauses] } : {}),
+    };
+
+    const qStr = typeof q === 'string' ? q.trim() : '';
+    if (qStr) {
+      andClauses.push({
         OR: [
-          { title: { contains: term, mode: 'insensitive' } },
-          { subtitle: { contains: term, mode: 'insensitive' } },
-          { category: { contains: term, mode: 'insensitive' } },
-          { venueName: { contains: term, mode: 'insensitive' } },
-          { neighborhood: { contains: term, mode: 'insensitive' } },
-          { city: { contains: term, mode: 'insensitive' } },
-          { organizerName: { contains: term, mode: 'insensitive' } },
+          { title: { contains: qStr, mode: 'insensitive' } },
+          { subtitle: { contains: qStr, mode: 'insensitive' } },
+          { category: { contains: qStr, mode: 'insensitive' } },
+          { venueName: { contains: qStr, mode: 'insensitive' } },
+          { neighborhood: { contains: qStr, mode: 'insensitive' } },
+          { city: { contains: qStr, mode: 'insensitive' } },
+          { organizerName: { contains: qStr, mode: 'insensitive' } },
         ],
-      };
-      where.AND = [searchFilter];
+      });
+    }
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
 
     let orderBy: Prisma.EventOrderByWithRelationInput = { ratingCount: 'desc' };
@@ -181,7 +391,7 @@ router.get('/', async (req, res, next) => {
     if (sort === 'rating') orderBy = { ratingAvg: 'desc' };
     if (sort === 'newest') orderBy = { createdAt: 'desc' };
 
-    const [rawEvents, cfg] = await Promise.all([
+    let [rawEvents, cfg] = await Promise.all([
       prisma.event.findMany({
         where,
         orderBy,
@@ -192,6 +402,21 @@ router.get('/', async (req, res, next) => {
         select: { commissionPercent: true, convenienceFeePercent: true, gstPercent: true },
       }),
     ]);
+
+    let typoCorrectedFrom: string | null = null;
+    if (qStr && qStr.length >= 3 && rawEvents.length === 0) {
+      const candidates = await prisma.event.findMany({
+        where: baseWhere,
+        orderBy,
+        take: 60,
+      });
+      const fuzzy = candidates.filter((ev) => matchesFuzzyQuery(ev, qStr));
+      if (fuzzy.length > 0) {
+        rawEvents = fuzzy;
+        typoCorrectedFrom = qStr;
+      }
+    }
+
     const convenienceFeePercent = cfg?.convenienceFeePercent ?? 6.5;
     const gstPercent = cfg?.gstPercent ?? 18.0;
 
@@ -207,7 +432,12 @@ router.get('/', async (req, res, next) => {
         : [];
     const revStatsByEvent = new Map(reviewAggs.map((r) => [r.eventId, r]));
 
-    const events = withMongoIds(rawEvents).map((ev) => {
+    const parsedUserLat = userLat !== undefined && userLat !== '' ? Number(userLat) : NaN;
+    const parsedUserLng = userLng !== undefined && userLng !== '' ? Number(userLng) : NaN;
+    const hasUserCoords = Number.isFinite(parsedUserLat) && Number.isFinite(parsedUserLng);
+    const maxRadius = radiusKm !== undefined && radiusKm !== '' ? Number(radiusKm) : NaN;
+
+    let events = withMongoIds(rawEvents).map((ev) => {
       const stat = revStatsByEvent.get(ev.id);
       const realCount = stat?._count._all ?? 0;
       const realAvg = stat?._avg.rating ? Number(stat._avg.rating.toFixed(1)) : 0;
@@ -223,8 +453,13 @@ router.get('/', async (req, res, next) => {
               gstPercent,
             }).totalBeforeDiscountInr
           : 0;
+      const computedDist =
+        hasUserCoords && Number.isFinite(ev.lat) && Number.isFinite(ev.lng)
+          ? haversineKm(parsedUserLat, parsedUserLng, ev.lat, ev.lng)
+          : null;
       return {
         ...ev,
+        distanceKm: computedDist,
         ratingCount: realCount,
         ratingAvg: realAvg,
         remainingCapacity,
@@ -233,6 +468,13 @@ router.get('/', async (req, res, next) => {
         minAllInPriceInr,
       };
     });
+
+    if (hasUserCoords && Number.isFinite(maxRadius) && maxRadius > 0) {
+      events = events.filter((ev) => ev.distanceKm !== null && ev.distanceKm <= maxRadius);
+    }
+    if (sort === 'distance' && hasUserCoords) {
+      events.sort((a, b) => (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999));
+    }
 
     const ua = req.header('user-agent') || '';
     const device = /mobile|android|iphone/i.test(ua)
@@ -269,7 +511,7 @@ router.get('/', async (req, res, next) => {
         .catch(() => {});
     }
 
-    res.json({ events, total: events.length });
+    res.json({ events, total: events.length, typoCorrectedFrom });
   } catch (err) {
     next(err);
   }
@@ -381,8 +623,16 @@ router.get('/:idOrSlug', async (req, res, next) => {
     const isEnded = Boolean(rawEvent.startAt && new Date(rawEvent.startAt) <= now);
     const isSoldOut = rawEvent.availabilityStatus === 'SOLD_OUT' || remainingCapacity <= 0;
 
+    const pLat = typeof req.query.userLat === 'string' ? Number(req.query.userLat) : NaN;
+    const pLng = typeof req.query.userLng === 'string' ? Number(req.query.userLng) : NaN;
+    const computedDist =
+      Number.isFinite(pLat) && Number.isFinite(pLng) && Number.isFinite(rawEvent.lat) && Number.isFinite(rawEvent.lng)
+        ? haversineKm(pLat, pLng, rawEvent.lat, rawEvent.lng)
+        : null;
+
     const eventWithRealMetrics = {
       ...event,
+      distanceKm: computedDist,
       ratingCount: realRatingCount,
       ratingAvg: realRatingAvg,
       remainingCapacity,
