@@ -333,9 +333,9 @@ export function SeatSelectionPage() {
         )}
       </section>
 
-      {/* Bottom Sticky Summary Bar */}
+      {/* Bottom Sticky Summary Bar — clears CustomerLayout 57px mobile bottom nav */}
       {hasActiveSeatMap && (
-        <div className="bg-deep-navy text-card-surface rounded-lg p-md flex flex-wrap items-center justify-between gap-sm sticky bottom-4 z-30 shadow-xl">
+        <div className="bg-deep-navy text-card-surface rounded-lg p-md flex flex-wrap items-center justify-between gap-sm sticky bottom-[68px] lg:bottom-4 z-30 shadow-xl">
           <div>
             <p className="font-label text-label-sm uppercase text-purple-light">
               Selected Seats ({selectedSeats.length})

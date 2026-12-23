@@ -235,6 +235,7 @@ router.get('/meta', async (req, res, next) => {
 
     const cmsPages = asJsonArray<{ slug?: string; title?: string; body?: string }>(config?.cmsPages);
 
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json({
       cities,
       categories,
@@ -248,6 +249,88 @@ router.get('/meta', async (req, res, next) => {
       convenienceFeePercent: config?.convenienceFeePercent ?? 6.5,
       gstPercent: config?.gstPercent ?? 18.0,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+function xmlEscape(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export async function buildSitemapXml(origin: string): Promise<string> {
+  const base = origin.replace(/\/+$/, '');
+  const now = new Date();
+  const [liveEvents, cfg] = await Promise.all([
+    prisma.event.findMany({
+      where: {
+        status: 'LIVE',
+        OR: [{ startAt: null }, { startAt: { gt: now } }],
+      },
+      select: { slug: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 250,
+    }),
+    prisma.platformConfig
+      .findUnique({ where: { key: 'default' }, select: { activeCities: true, activeCategories: true } })
+      .catch(() => null),
+  ]);
+
+  const staticPaths = [
+    { path: '/', priority: '1.0', changefreq: 'daily' },
+    { path: '/explore', priority: '0.9', changefreq: 'daily' },
+    { path: '/categories', priority: '0.8', changefreq: 'weekly' },
+    { path: '/map', priority: '0.8', changefreq: 'daily' },
+    { path: '/reviews', priority: '0.7', changefreq: 'weekly' },
+    { path: '/for-organizers', priority: '0.7', changefreq: 'weekly' },
+    { path: '/about', priority: '0.5', changefreq: 'monthly' },
+    { path: '/contact', priority: '0.5', changefreq: 'monthly' },
+    { path: '/help', priority: '0.6', changefreq: 'monthly' },
+    { path: '/terms', priority: '0.4', changefreq: 'monthly' },
+    { path: '/privacy', priority: '0.4', changefreq: 'monthly' },
+    { path: '/refund-policy', priority: '0.4', changefreq: 'monthly' },
+  ];
+
+  const cities = asJsonArray<{ name?: string; active?: boolean; launchState?: string }>(cfg?.activeCities)
+    .filter((c) => c.name && c.launchState !== 'HIDDEN' && c.active !== false)
+    .map((c) => `/explore?city=${encodeURIComponent(c.name!)}`);
+  const cats = asJsonArray<{ name?: string; active?: boolean; launchState?: string }>(cfg?.activeCategories)
+    .filter((c) => c.name && c.launchState !== 'HIDDEN' && c.active !== false)
+    .map((c) => `/explore?category=${encodeURIComponent(c.name!)}`);
+
+  const urls: string[] = [];
+  for (const s of staticPaths) {
+    urls.push(
+      `  <url><loc>${xmlEscape(`${base}${s.path}`)}</loc><changefreq>${s.changefreq}</changefreq><priority>${s.priority}</priority></url>`
+    );
+  }
+  for (const p of [...cities, ...cats]) {
+    urls.push(
+      `  <url><loc>${xmlEscape(`${base}${p}`)}</loc><changefreq>daily</changefreq><priority>0.7</priority></url>`
+    );
+  }
+  for (const ev of liveEvents) {
+    urls.push(
+      `  <url><loc>${xmlEscape(`${base}/events/${ev.slug}`)}</loc><lastmod>${ev.updatedAt.toISOString()}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`
+    );
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>`;
+}
+
+router.get('/sitemap.xml', async (req, res, next) => {
+  try {
+    const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+    const host = req.get('x-forwarded-host') || req.get('host') || 'eventghuru.in';
+    const xml = await buildSitemapXml(`${proto}://${host}`);
+    res.set('Content-Type', 'application/xml; charset=utf-8');
+    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=900');
+    res.send(xml);
   } catch (err) {
     next(err);
   }

@@ -26,6 +26,12 @@ export function OrganizerLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="bg-page-bg text-main-text font-body min-h-screen flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-md focus:py-xs focus:rounded-md focus:bg-electric-purple focus:text-card-surface focus:font-label"
+      >
+        Skip to main content
+      </a>
       {mobileOpen && (
         <div
           className="fixed inset-0 bg-deep-navy/50 z-40 lg:hidden"
@@ -189,7 +195,7 @@ export function OrganizerLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-sm sm:p-md md:p-lg max-w-container-max w-full mx-auto flex flex-col gap-lg">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-sm sm:p-md md:p-lg max-w-container-max w-full mx-auto flex flex-col gap-lg outline-none">
           {children}
         </main>
       </div>

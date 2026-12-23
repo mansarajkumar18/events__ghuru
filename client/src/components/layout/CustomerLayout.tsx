@@ -25,17 +25,23 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="bg-page-bg text-main-text font-body min-h-screen flex flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-md focus:py-xs focus:rounded-md focus:bg-electric-purple focus:text-card-surface focus:font-label"
+      >
+        Skip to main content
+      </a>
       {/* TOP NAVIGATION */}
       <header className="bg-deep-navy text-card-surface sticky top-0 z-40 border-b border-navy-surface">
-        <div className="max-w-container-max mx-auto px-xs sm:px-md h-[68px] sm:h-[72px] flex items-center justify-between gap-micro sm:gap-sm">
-          <div className="flex items-center gap-xs sm:gap-md min-w-0">
-            <Link to="/" className="flex items-center gap-micro sm:gap-xs shrink-0">
-              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-sm bg-electric-purple text-card-surface inline-flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[18px] sm:text-[20px]" aria-hidden="true">
+        <div className="max-w-container-max mx-auto px-2 sm:px-md h-[64px] sm:h-[72px] flex items-center justify-between gap-1 sm:gap-sm">
+          <div className="flex items-center gap-1 sm:gap-md shrink-0">
+            <Link to="/" className="flex items-center gap-1 sm:gap-xs shrink-0">
+              <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-sm bg-electric-purple text-card-surface inline-flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[16px] sm:text-[20px]" aria-hidden="true">
                   confirmation_number
                 </span>
               </span>
-              <span className="font-headline text-[14px] sm:text-title-md text-card-surface tracking-tight whitespace-nowrap">
+              <span className="font-headline text-[12.5px] sm:text-title-md text-card-surface tracking-tight whitespace-nowrap">
                 Event Ghuru
               </span>
             </Link>
@@ -47,13 +53,13 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                 onClick={() => setCityOpen((o) => !o)}
                 aria-expanded={cityOpen}
                 aria-label={`Select city, currently ${city}`}
-                className="min-h-[38px] sm:min-h-[44px] px-xs sm:px-sm rounded-full bg-navy-surface text-card-surface font-label text-[12px] sm:text-label-md inline-flex items-center gap-micro border border-card-surface/10 hover:border-electric-purple transition-colors max-w-[100px] sm:max-w-none"
+                className="min-h-[34px] sm:min-h-[44px] px-1.5 sm:px-sm rounded-full bg-navy-surface text-card-surface font-label text-[11px] sm:text-label-md inline-flex items-center gap-[2px] sm:gap-micro border border-card-surface/10 hover:border-electric-purple transition-colors max-w-[68px] sm:max-w-none"
               >
-                <span className="material-symbols-outlined text-[18px] text-vibrant-orange shrink-0">
+                <span className="material-symbols-outlined text-[14px] sm:text-[18px] text-vibrant-orange shrink-0" aria-hidden="true">
                   location_on
                 </span>
                 <span className="truncate">{city === 'All' ? 'All Cities' : city}</span>
-                <span className="material-symbols-outlined text-[18px] shrink-0">expand_more</span>
+                <span className="material-symbols-outlined text-[14px] sm:text-[18px] shrink-0" aria-hidden="true">expand_more</span>
               </button>
               {cityOpen && (
                 <div className="absolute left-0 mt-xs w-48 bg-card-surface text-main-text rounded-md shadow-xl border border-border-line py-xs z-50">
@@ -68,7 +74,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                     >
                       <span>{c === 'All' ? 'All Cities' : c}</span>
                       {city === c && (
-                        <span className="material-symbols-outlined text-[16px]">check</span>
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">check</span>
                       )}
                     </button>
                   ))}
@@ -122,56 +128,58 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-micro sm:gap-xs shrink-0">
+          <div className="flex items-center gap-1 sm:gap-xs shrink-0">
             <Link
               to="/search"
               aria-label="Search events"
-              className="w-[38px] h-[38px] sm:w-[44px] sm:h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 transition-colors shrink-0"
+              className="w-[34px] h-[34px] sm:w-[44px] sm:h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 transition-colors shrink-0"
             >
-              <span className="material-symbols-outlined text-[18px] sm:text-[20px]">search</span>
+              <span className="material-symbols-outlined text-[17px] sm:text-[20px]" aria-hidden="true">search</span>
             </Link>
 
             <Link
               to="/wishlist"
               className="hidden md:inline-flex min-h-[44px] px-xs xl:px-sm rounded-md text-purple-light hover:text-card-surface font-label text-label-lg items-center gap-micro whitespace-nowrap shrink-0"
             >
-              <span className="material-symbols-outlined text-[20px]">favorite_border</span>
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">favorite_border</span>
               <span>Wishlist</span>
             </Link>
 
             {ticketCount > 0 && (
               <Link
                 to="/cart"
-                className="min-h-[44px] px-sm rounded-full bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro whitespace-nowrap shrink-0"
+                aria-label={`Cart (${ticketCount} tickets)`}
+                className="min-h-[34px] sm:min-h-[44px] px-2 sm:px-sm rounded-full bg-electric-purple text-card-surface font-label text-[12px] sm:text-label-md inline-flex items-center gap-1 sm:gap-micro whitespace-nowrap shrink-0"
               >
-                <span className="material-symbols-outlined text-[18px]">shopping_bag</span>
+                <span className="material-symbols-outlined text-[15px] sm:text-[18px]" aria-hidden="true">shopping_bag</span>
                 <span className="tabular-nums">{ticketCount}</span>
               </Link>
             )}
 
             {user ? (
-              <div className="flex items-center gap-micro xl:gap-xs shrink-0">
+              <div className="flex items-center gap-1 xl:gap-xs shrink-0">
                 <Link
                   to="/notifications"
                   aria-label="Notifications"
-                  className="w-[40px] h-[40px] xl:w-[44px] xl:h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 shrink-0"
+                  className="w-[34px] h-[34px] sm:w-[40px] sm:h-[40px] xl:w-[44px] xl:h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[20px]">notifications</span>
+                  <span className="material-symbols-outlined text-[17px] sm:text-[20px]" aria-hidden="true">notifications</span>
                 </Link>
                 <Link
                   to="/my-bookings"
                   className="hidden sm:inline-flex min-h-[40px] xl:min-h-[44px] px-xs xl:px-sm rounded-md bg-navy-surface text-card-surface font-label text-label-md items-center gap-micro border border-card-surface/15 hover:border-electric-purple whitespace-nowrap shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[18px] text-vibrant-orange">
+                  <span className="material-symbols-outlined text-[18px] text-vibrant-orange" aria-hidden="true">
                     confirmation_number
                   </span>
                   <span>My Bookings</span>
                 </Link>
                 <Link
                   to="/profile"
-                  className="min-h-[40px] xl:min-h-[44px] px-xs xl:px-sm rounded-md bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center gap-micro whitespace-nowrap shrink-0"
+                  aria-label={`Profile (${user.name})`}
+                  className="w-[34px] h-[34px] sm:w-auto sm:h-auto sm:min-h-[40px] xl:min-h-[44px] sm:px-xs xl:px-sm rounded-md bg-electric-purple text-card-surface font-label text-label-md inline-flex items-center justify-center gap-micro whitespace-nowrap shrink-0"
                 >
-                  <span className="material-symbols-outlined text-[18px]">person</span>
+                  <span className="material-symbols-outlined text-[17px] sm:text-[18px]" aria-hidden="true">person</span>
                   <span className="hidden md:inline">{user.name.split(' ')[0]}</span>
                 </Link>
                 {user.role === 'ADMIN' && (
@@ -188,10 +196,11 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                     logout();
                     navigate('/');
                   }}
+                  aria-label="Logout"
                   title="Logout"
                   className="hidden sm:inline-flex w-[44px] h-[44px] rounded-md bg-navy-surface text-purple-light hover:text-card-surface items-center justify-center"
                 >
-                  <span className="material-symbols-outlined text-[18px]">logout</span>
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
                 </button>
               </div>
             ) : (
@@ -204,7 +213,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                 </Link>
                 <Link
                   to="/register"
-                  className="min-h-[38px] sm:min-h-[44px] px-xs sm:px-sm rounded-md bg-electric-purple text-card-surface font-label text-[13px] sm:text-label-lg inline-flex items-center hover:brightness-110 transition whitespace-nowrap shrink-0"
+                  className="min-h-[34px] sm:min-h-[44px] px-2.5 sm:px-sm rounded-md bg-electric-purple text-card-surface font-label text-[12px] sm:text-label-lg inline-flex items-center hover:brightness-110 transition whitespace-nowrap shrink-0"
                 >
                   Sign Up
                 </Link>
@@ -214,7 +223,9 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="flex-1 pb-2xl lg:pb-xl eg-page-enter">{children}</main>
+      <main id="main-content" tabIndex={-1} className="flex-1 pb-2xl lg:pb-xl eg-page-enter outline-none">
+        {children}
+      </main>
 
       {/* DARK NAVY FOOTER */}
       <footer className="bg-deep-navy text-card-surface border-t border-navy-surface mt-auto pb-16 lg:pb-0">
@@ -222,7 +233,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
           <div className="col-span-2 md:col-span-1 flex flex-col gap-sm">
             <div className="flex items-center gap-xs">
               <span className="w-8 h-8 rounded-sm bg-electric-purple text-card-surface inline-flex items-center justify-center">
-                <span className="material-symbols-outlined text-[18px]">confirmation_number</span>
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">confirmation_number</span>
               </span>
               <span className="font-headline text-title-md text-card-surface">Event Ghuru</span>
             </div>
@@ -313,7 +324,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             }`
           }
         >
-          <span className="material-symbols-outlined text-[22px]">home</span>
+          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">home</span>
           <span className="font-label text-label-sm">Home</span>
         </NavLink>
         <NavLink
@@ -324,7 +335,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             }`
           }
         >
-          <span className="material-symbols-outlined text-[22px]">explore</span>
+          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">explore</span>
           <span className="font-label text-label-sm">Explore</span>
         </NavLink>
         <NavLink
@@ -335,7 +346,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             }`
           }
         >
-          <span className="material-symbols-outlined text-[22px]">confirmation_number</span>
+          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">confirmation_number</span>
           <span className="font-label text-label-sm">Tickets</span>
         </NavLink>
         <NavLink
@@ -346,7 +357,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             }`
           }
         >
-          <span className="material-symbols-outlined text-[22px]">favorite_border</span>
+          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">favorite_border</span>
           <span className="font-label text-label-sm">Wishlist</span>
         </NavLink>
         <NavLink
@@ -357,7 +368,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             }`
           }
         >
-          <span className="material-symbols-outlined text-[22px]">person</span>
+          <span className="material-symbols-outlined text-[22px]" aria-hidden="true">person</span>
           <span className="font-label text-label-sm">Profile</span>
         </NavLink>
       </nav>

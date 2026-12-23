@@ -7,7 +7,7 @@ import { getLastPgError, prisma } from './config/postgres.js';
 import { errorHandler } from './middleware/error.js';
 import { checkSystemHealth } from './services/healthService.js';
 import authRoutes from './routes/auth.js';
-import eventRoutes from './routes/events.js';
+import eventRoutes, { buildSitemapXml } from './routes/events.js';
 import bookingRoutes from './routes/bookings.js';
 import userRoutes from './routes/users.js';
 import organizerRoutes from './routes/organizer.js';
@@ -114,6 +114,19 @@ export function createApp() {
   app.use('/api/organizer', organizerRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/webhooks', webhookRoutes);
+
+  app.get('/sitemap.xml', async (req, res, next) => {
+    try {
+      const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+      const host = req.get('x-forwarded-host') || req.get('host') || 'eventghuru.in';
+      const xml = await buildSitemapXml(`${proto}://${host}`);
+      res.set('Content-Type', 'application/xml; charset=utf-8');
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=900');
+      res.send(xml);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   app.use(errorHandler);
   return app;

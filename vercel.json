@@ -9,6 +9,10 @@
   },
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/events/sitemap.xml"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index?__path=$1"
     },

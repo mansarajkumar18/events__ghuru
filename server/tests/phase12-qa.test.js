@@ -822,3 +822,12 @@ test('Phase 8 Admin Login Hardening: requires 2FA code and validates RFC 6238 TO
   sec.clearAdminLoginIpFailure(ip);
   assert.equal(sec.checkAdminLoginIpThrottle(ip).allowed, true);
 });
+
+test('Phase 9 SEO & Launch Guards: sitemap XML route registered and returns valid XML when DB online', async () => {
+  const res = await fetch(`${baseUrl}/sitemap.xml`);
+  assert.ok([200, 503].includes(res.status), `Expected 200 or 503 from /sitemap.xml, got ${res.status}`);
+  if (res.status === 200) {
+    const xml = await res.text();
+    assert.match(xml, /<urlset xmlns=/);
+  }
+});
