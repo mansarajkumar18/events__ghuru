@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import {
+  TESTING_DEMO_ACCOUNTS,
+  computeTestingTotpCode,
+  getTotpSecondsRemaining,
+} from '../../config/testingDemoCreds';
 import type { User } from '../../types';
 
 export function AdminLoginPage() {
@@ -41,6 +46,39 @@ export function AdminLoginPage() {
   const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [liveDemoTotp, setLiveDemoTotp] = useState('');
+  const [totpSecs, setTotpSecs] = useState(getTotpSecondsRemaining());
+
+  useEffect(() => {
+    let active = true;
+    const tick = async () => {
+      try {
+        const code = await computeTestingTotpCode(TESTING_DEMO_ACCOUNTS.admin.totpSecret);
+        if (active) {
+          setLiveDemoTotp(code);
+          setTotpSecs(getTotpSecondsRemaining());
+        }
+      } catch {
+        // ignore WebCrypto errors in unsupported contexts
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
+  const fillDemoAdmin = async () => {
+    setUseRecovery(false);
+    setEmail(TESTING_DEMO_ACCOUNTS.admin.email);
+    setPassword(TESTING_DEMO_ACCOUNTS.admin.password);
+    const code = await computeTestingTotpCode(TESTING_DEMO_ACCOUNTS.admin.totpSecret);
+    setTotpCode(code);
+    setLiveDemoTotp(code);
+    setError('');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,6 +201,34 @@ export function AdminLoginPage() {
             {loading ? 'Verifying 2FA...' : 'Verify & Enter Control Center'}
           </button>
         </form>
+
+        {/* TEMPORARY TESTING DEMO BOX — REMOVE BEFORE PRODUCTION LAUNCH */}
+        <div className="rounded-lg bg-deep-navy/80 border border-electric-purple/40 p-sm flex flex-col gap-xs text-label-sm">
+          <div className="flex items-center justify-between gap-xs">
+            <span className="font-label uppercase text-purple-light">
+              Testing Phase Admin Demo
+            </span>
+            <span className="px-xs py-0.5 rounded bg-electric-purple/25 text-purple-light tabular-nums whitespace-nowrap shrink-0">
+              {liveDemoTotp ? `TOTP ${liveDemoTotp} (${totpSecs}s)` : 'Temporary QA'}
+            </span>
+          </div>
+          <p className="text-purple-light/90">
+            Email: <code className="whitespace-nowrap">{TESTING_DEMO_ACCOUNTS.admin.email}</code>
+          </p>
+          <p className="text-purple-light/90">
+            Pass: <code className="whitespace-nowrap">{TESTING_DEMO_ACCOUNTS.admin.password}</code>
+          </p>
+          <p className="text-purple-light/80">
+            TOTP Key: <code className="whitespace-nowrap">{TESTING_DEMO_ACCOUNTS.admin.totpSecret}</code>
+          </p>
+          <button
+            type="button"
+            onClick={fillDemoAdmin}
+            className="min-h-[38px] px-sm rounded-md bg-navy-surface border border-electric-purple/50 text-card-surface font-label hover:bg-electric-purple/25 transition"
+          >
+            Fill Test Admin Credentials
+          </button>
+        </div>
 
         <Link to="/" className="text-center font-label text-label-md text-purple-light hover:underline">
           ← Back to Customer Marketplace

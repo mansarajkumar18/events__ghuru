@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { TESTING_DEMO_ACCOUNTS } from '../../config/testingDemoCreds';
 import type { User } from '../../types';
 
 export function LoginPage() {
@@ -84,6 +85,47 @@ export function LoginPage() {
           <Link to="/for-organizers" className="font-label text-label-md text-vibrant-orange hover:underline w-fit">
             Explore Organizer Studio →
           </Link>
+        </div>
+        {/* TEMPORARY TESTING DEMO PANEL — REMOVE BEFORE PRODUCTION LAUNCH */}
+        <div className="bg-deep-navy/90 border border-electric-purple/40 rounded-lg p-md flex flex-col gap-xs text-label-md">
+          <div className="flex items-center justify-between gap-xs">
+            <p className="font-label text-purple-light uppercase text-label-sm">
+              Testing Phase Demo Accounts
+            </p>
+            <span className="px-xs py-0.5 rounded bg-electric-purple/25 text-purple-light font-label text-[11px]">
+              Temporary QA
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEmail(TESTING_DEMO_ACCOUNTS.customer.email);
+              setPassword(TESTING_DEMO_ACCOUNTS.customer.password);
+              setError('');
+            }}
+            className="text-left p-xs rounded bg-navy-surface/80 hover:bg-electric-purple/25 border border-card-surface/10 transition"
+          >
+            <span className="font-label text-card-surface block">Fill Customer Demo</span>
+            <span className="font-body text-label-sm text-purple-light">
+              <code>{TESTING_DEMO_ACCOUNTS.customer.email}</code> /{' '}
+              <code>{TESTING_DEMO_ACCOUNTS.customer.password}</code>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEmail(TESTING_DEMO_ACCOUNTS.organizer.email);
+              setPassword(TESTING_DEMO_ACCOUNTS.organizer.password);
+              setError('');
+            }}
+            className="text-left p-xs rounded bg-navy-surface/80 hover:bg-electric-purple/25 border border-card-surface/10 transition"
+          >
+            <span className="font-label text-card-surface block">Fill Organizer Demo</span>
+            <span className="font-body text-label-sm text-purple-light">
+              <code>{TESTING_DEMO_ACCOUNTS.organizer.email}</code> /{' '}
+              <code>{TESTING_DEMO_ACCOUNTS.organizer.password}</code>
+            </span>
+          </button>
         </div>
       </div>
 
