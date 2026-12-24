@@ -9,6 +9,7 @@ import { EventImage } from '../../components/ui/EventImage';
 import { SearchAutocompleteInput, recordRecentSearch } from '../../components/ui/SearchAutocompleteInput';
 import { CardSkeleton, EmptyState, ErrorRetry } from '../../components/ui/StateViews';
 import { formatInr } from '../../lib/format';
+import { buildHomeDiscoverySections } from '../../lib/discoveryRules';
 
 const MOOD_CHIPS = [
   { label: 'Tonight', query: 'mood=Tonight' },
@@ -80,15 +81,22 @@ export function HomePage() {
   };
 
   useEffect(() => {
-    setSearchCity(city === 'All' ? 'Chennai' : city);
+    setSearchCity(city);
     loadData();
   }, [city, user?.id]);
 
-  // Carousel slides: up to 4 real featured/upcoming events in selected city (fallback to national)
-  const carouselPool = (cityEvents.length > 0 ? cityEvents : allEvents)
-    .slice()
-    .sort((a, b) => Number(b.featured) - Number(a.featured))
-    .slice(0, 4);
+  // Shared thin-catalogue rules: hero slides never repeat in rails below, thin rails hide or cross-city label
+  const {
+    carouselPool,
+    upcoming: upcomingRail,
+    weekendOrTrending: trendingRail,
+    under499: under499Rail,
+  } = buildHomeDiscoverySections({
+    city,
+    cityEvents,
+    allEvents,
+    minRailSize: 3,
+  });
   const activeSlide = carouselPool[slideIdx % Math.max(carouselPool.length, 1)];
 
   useEffect(() => {
@@ -129,22 +137,6 @@ export function HomePage() {
     e.preventDefault();
     submitSearch();
   };
-
-  // Deduplicated discovery sections — never repeat an event ID across HomePage card sections
-  const shownIds = new Set<string>();
-  const upcomingLocal = cityEvents.slice(0, 3);
-  upcomingLocal.forEach((e) => shownIds.add(e._id));
-
-  const poolForMore = [...cityEvents, ...allEvents.filter((e) => e.city !== city)];
-  const weekendOrTrending = poolForMore
-    .filter((e) => !shownIds.has(e._id) && (e.trending || e.timeBucket === 'THIS_WEEKEND'))
-    .slice(0, 3);
-  weekendOrTrending.forEach((e) => shownIds.add(e._id));
-
-  const under499Events = poolForMore
-    .filter((e) => !shownIds.has(e._id) && (e.minPriceInr === 0 || e.minPriceInr < 499))
-    .slice(0, 3);
-  under499Events.forEach((e) => shownIds.add(e._id));
 
   const activeCategories = metaCategories.filter((c) => c.count > 0);
   const comingSoonCategories = metaCategories.filter((c) => c.count === 0);
@@ -411,17 +403,25 @@ export function HomePage() {
       <div className="max-w-container-max mx-auto px-sm md:px-md flex flex-col gap-xl pt-xl">
         {error && <ErrorRetry message={error} onRetry={loadData} />}
 
-        {/* SECTION 1: UPCOMING IN SELECTED CITY */}
+        {/* SECTION 1: UPCOMING IN SELECTED CITY OR HONEST CROSS-CITY RESCUE */}
         <section className="flex flex-col gap-md">
           <div className="flex items-end justify-between gap-sm">
             <div>
               <h2 className="font-headline text-headline-lg text-main-text">
-                {city === 'All' ? 'Upcoming Across India' : `Upcoming in ${city}`}
+                {city === 'All'
+                  ? 'Upcoming Across India'
+                  : upcomingRail.isCrossCity
+                    ? `Upcoming in ${city} & Across India`
+                    : `Upcoming in ${city}`}
               </h2>
               <p className="font-body text-body-md text-muted-text">
-                {cityEvents.length > 0
-                  ? `${cityEvents.length} verified upcoming show${cityEvents.length === 1 ? '' : 's'} ready for instant booking`
-                  : 'Curated live shows happening across India'}
+                {cityEvents.length > 0 && upcomingRail.isCrossCity
+                  ? `${cityEvents.length} verified upcoming show${cityEvents.length === 1 ? '' : 's'} in ${city} plus curated picks across nearby cities`
+                  : cityEvents.length > 0
+                    ? `${cityEvents.length} verified upcoming show${cityEvents.length === 1 ? '' : 's'} ready for instant booking`
+                    : upcomingRail.items.length > 0
+                      ? `No upcoming shows left in ${city} beyond the hero spotlight — showing live shows across India`
+                      : 'Curated live shows happening across India'}
               </p>
             </div>
             <Link
@@ -434,17 +434,21 @@ export function HomePage() {
 
           {loading ? (
             <CardSkeleton count={3} />
-          ) : upcomingLocal.length === 0 ? (
+          ) : upcomingRail.items.length === 0 ? (
             <EmptyState
               icon="event_upcoming"
-              title={`No upcoming events scheduled in ${city} yet`}
+              title={
+                cityEvents.length > 0
+                  ? `Featured ${city} spotlight shown above`
+                  : `No upcoming events scheduled in ${city} yet`
+              }
               message="Switch to All Cities to explore live concerts, comedy nights, and summits happening across India."
               ctaLabel="Browse All Cities"
               onAction={() => setCity('All')}
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md items-stretch">
-              {upcomingLocal.map((ev) => (
+              {upcomingRail.items.map((ev) => (
                 <EventCard
                   key={ev._id}
                   event={ev}
@@ -522,16 +526,20 @@ export function HomePage() {
           </section>
         )}
 
-        {/* SECTION 3: WEEKEND & TRENDING PICKS (STRICTLY NON-DUPLICATE) */}
-        {weekendOrTrending.length > 0 && (
+        {/* SECTION 3: WEEKEND & TRENDING PICKS (HIDDEN WHEN THIN <3, CROSS-CITY LABELLED) */}
+        {trendingRail.items.length > 0 && (
           <section className="flex flex-col gap-md">
             <div className="flex items-end justify-between gap-sm">
               <div>
                 <h2 className="font-headline text-headline-lg text-main-text">
-                  Trending &amp; Weekend Highlights
+                  {trendingRail.isCrossCity
+                    ? 'Trending Across India & Weekend Highlights'
+                    : 'Trending & Weekend Highlights'}
                 </h2>
                 <p className="font-body text-body-md text-muted-text">
-                  More popular live shows across your city and nearby hubs
+                  {trendingRail.isCrossCity
+                    ? 'Popular live shows across Indian cities (hero spotlight excluded)'
+                    : 'More popular live shows in your city'}
                 </p>
               </div>
               <Link to="/map" className="font-label text-label-lg text-electric-purple hover:underline shrink-0">
@@ -539,7 +547,7 @@ export function HomePage() {
               </Link>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md">
-              {weekendOrTrending.map((ev) => (
+              {trendingRail.items.map((ev) => (
                 <EventCard
                   key={ev._id}
                   event={ev}
@@ -551,13 +559,15 @@ export function HomePage() {
           </section>
         )}
 
-        {/* SECTION 4: UNDER ₹499 & FREE EXPERIENCES (STRICTLY NON-DUPLICATE) */}
-        {under499Events.length > 0 && (
+        {/* SECTION 4: UNDER ₹499 & FREE EXPERIENCES (HIDDEN WHEN THIN <3, STRICTLY NON-DUPLICATE) */}
+        {under499Rail.items.length > 0 && (
           <section className="flex flex-col gap-md">
             <div className="flex items-end justify-between gap-sm">
               <div>
                 <h2 className="font-headline text-headline-lg text-main-text">
-                  Under ₹499 &amp; Free Picks
+                  {under499Rail.isCrossCity
+                    ? 'Under ₹499 & Free Picks Across India'
+                    : 'Under ₹499 & Free Picks'}
                 </h2>
                 <p className="font-body text-body-md text-muted-text">
                   Workshops, tech summits &amp; community experiences under ₹499 base price
@@ -571,7 +581,7 @@ export function HomePage() {
               </Link>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md">
-              {under499Events.map((ev) => (
+              {under499Rail.items.map((ev) => (
                 <EventCard
                   key={ev._id}
                   event={ev}

@@ -2,6 +2,7 @@ import { prisma } from '../config/postgres.js';
 import { maskEmail, maskName, maskPhone } from '../utils/privacy.js';
 import { withMongoId } from '../utils/prismaCompat.js';
 import { computePeriodMetrics, resolveDateWindow } from './metricsService.js';
+import { shouldExcludeDemoData } from './catalogDefinition.js';
 import {
   fetchRazorpayOrderPayments,
   fetchRazorpayPaymentById,
@@ -90,12 +91,15 @@ export function classifyPaymentMismatch(params: {
 
 async function fetchMatchingPaymentsScope(filters: PaymentListFilters) {
   const window = resolveDateWindow(filters.range, filters.from, filters.to);
+  const excludeDemo = await shouldExcludeDemoData();
 
   const [allEvents, organizers] = await Promise.all([
     prisma.event.findMany({
+      where: excludeDemo ? { isDemo: false } : undefined,
       select: { id: true, title: true, category: true, city: true, organizerPgId: true },
     }),
     prisma.organizerProfile.findMany({
+      where: excludeDemo ? { isDemo: false } : undefined,
       select: { userId: true, id: true, brandName: true },
     }),
   ]);
@@ -105,6 +109,7 @@ async function fetchMatchingPaymentsScope(filters: PaymentListFilters) {
 
   const where: Record<string, unknown> = {
     paidAt: { gte: window.start, lte: window.end },
+    ...(excludeDemo ? { isDemo: false } : {}),
   };
   if (filters.status && ['CAPTURED', 'PENDING', 'FAILED', 'REFUNDED'].includes(filters.status)) {
     where.status = filters.status;
@@ -279,6 +284,8 @@ export async function queryAdminPayments(filters: PaymentListFilters) {
       bankCode: p.bankCode,
       amountInr: p.amountInr,
       status: p.status,
+      isSimulated: p.isSimulated || Boolean(p.razorpayPaymentId?.startsWith('pay_sandbox_')) || p.provider.toLowerCase().includes('simulated'),
+      isDemo: p.isDemo,
       failureCode: p.failureCode,
       plainFailureReason: p.plainFailureReason,
       reconciliationStatus: p.reconciliationStatus,
@@ -481,6 +488,11 @@ export async function getPaymentDetail(paymentId: string) {
       bankCode: payment.bankCode,
       amountInr: payment.amountInr,
       status: payment.status,
+      isSimulated:
+        payment.isSimulated ||
+        Boolean(payment.razorpayPaymentId?.startsWith('pay_sandbox_')) ||
+        payment.provider.toLowerCase().includes('simulated'),
+      isDemo: payment.isDemo,
       failureCode: payment.failureCode,
       failureReason: payment.failureReason,
       plainFailureReason:

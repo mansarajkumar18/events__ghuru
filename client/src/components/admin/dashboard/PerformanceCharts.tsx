@@ -42,7 +42,15 @@ export interface PerformanceData {
   }>;
   funnel: {
     collectingSince: string | null;
-    stages: Array<{ key: string; label: string; count: number }>;
+    stages: Array<{
+      key: string;
+      label: string;
+      count: number;
+      pctFromFirst?: number;
+      pctFromFirstLabel?: string;
+      pctFromPrev?: number | null;
+      pctFromPrevLabel?: string;
+    }>;
   };
   topEvents: Array<{
     id: string;
@@ -342,22 +350,34 @@ export function PerformanceCharts({
           <div className="flex flex-col gap-xs">
             {data.funnel.stages.map((st, idx) => {
               const prevCount = idx > 0 ? data.funnel.stages[idx - 1].count : st.count;
-              const topCount = Math.max(1, data.funnel.stages[0]?.count || st.count || 1);
-              const barPct = Math.min(100, Math.round((st.count / topCount) * 100));
-              const stepConv =
-                idx > 0 && prevCount > 0 ? `${Math.round((st.count / prevCount) * 100)}% step conv` : null;
+              const firstCount = data.funnel.stages[0]?.count || st.count || 0;
+              const rawFirstPct = firstCount > 0 ? (st.count / firstCount) * 100 : 0;
+              const firstLabel =
+                st.pctFromFirstLabel ||
+                (st.count <= 0 ? '0%' : rawFirstPct > 0 && rawFirstPct < 1 ? '<1%' : `${Math.round(rawFirstPct)}%`);
+              const rawPrevPct = idx > 0 && prevCount > 0 ? (st.count / prevCount) * 100 : 0;
+              const prevLabel =
+                idx === 0
+                  ? null
+                  : st.pctFromPrevLabel && st.pctFromPrevLabel !== '—'
+                    ? `${st.pctFromPrevLabel} vs prev`
+                    : prevCount > 0
+                      ? `${rawPrevPct > 0 && rawPrevPct < 1 ? '<1%' : `${Math.round(rawPrevPct)}%`} vs prev`
+                      : null;
+              const barPct = st.count > 0 ? Math.max(2, Math.min(100, Math.round(rawFirstPct))) : 0;
               return (
                 <div key={st.key} className="flex flex-col gap-micro">
-                  <div className="flex justify-between font-label text-label-sm">
+                  <div className="flex justify-between font-label text-label-sm gap-xs">
                     <span>{st.label}</span>
-                    <span className="tabular-nums text-muted-text">
+                    <span className="tabular-nums text-muted-text text-right">
                       <strong className="text-main-text">{st.count.toLocaleString('en-IN')}</strong>
-                      {stepConv ? ` • ${stepConv}` : ''}
+                      {firstCount > 0 ? ` (${firstLabel} of views)` : ''}
+                      {prevLabel ? ` • ${prevLabel}` : ''}
                     </span>
                   </div>
                   <div className="w-full h-2.5 rounded-full bg-page-bg overflow-hidden">
                     <div
-                      style={{ width: `${st.count > 0 ? Math.max(4, barPct) : 0}%` }}
+                      style={{ width: `${barPct}%` }}
                       className="h-full rounded-full bg-gradient-to-r from-electric-purple to-vibrant-orange"
                     />
                   </div>

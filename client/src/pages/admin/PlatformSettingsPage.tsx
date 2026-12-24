@@ -88,6 +88,8 @@ interface PlatformConfigDoc {
     autoModerationFilter: boolean;
     strictKycPaidEvents: boolean;
     bannerAttributionTracking: boolean;
+    excludeDemoData?: boolean;
+    ownerComplianceSignedOff?: boolean;
   };
   maintenanceMode?: {
     enabled: boolean;
@@ -1033,6 +1035,54 @@ export function PlatformSettingsPage() {
                   <h2 className="font-headline text-title-md text-main-text">
                     Maintenance Mode &amp; Feature Flags
                   </h2>
+                  <div className="space-y-xs p-s rounded bg-page-bg border border-border-line">
+                    <label className="flex items-start gap-xs cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(config.featureFlags?.excludeDemoData)}
+                        onChange={(e) =>
+                          savePatch(
+                            {
+                              featureFlags: { excludeDemoData: e.target.checked },
+                              reason: `Toggled excludeDemoData=${e.target.checked}`,
+                            },
+                            `Demo/Seed Data Exclusion ${e.target.checked ? 'ENABLED (Strict Production Mode)' : 'DISABLED (Demo Showcase Visible)'}.`
+                          )
+                        }
+                      />
+                      <span>
+                        <strong className="text-main-text block">
+                          Exclude Demo / Seed Data Across All Surfaces
+                        </strong>
+                        <span className="text-muted-text">
+                          Hides seeded showcase events, ratings, sample orders, and test transactions from customer catalog, organizer dashboard, and admin KPIs.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-xs cursor-pointer pt-xs border-t border-border-line">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(config.featureFlags?.ownerComplianceSignedOff)}
+                        onChange={(e) =>
+                          savePatch(
+                            {
+                              featureFlags: { ownerComplianceSignedOff: e.target.checked },
+                              reason: `Updated ownerComplianceSignedOff=${e.target.checked}`,
+                            },
+                            `Owner Legal & Inbox Sign-Off ${e.target.checked ? 'marked verified' : 'marked pending'}.`
+                          )
+                        }
+                      />
+                      <span>
+                        <strong className="text-main-text block">
+                          Owner Legal Entity &amp; Support Inbox Sign-Off
+                        </strong>
+                        <span className="text-muted-text">
+                          Internal pre-launch compliance gate: verify registered legal entity name, CIN/LLPIN, Grievance Officer address, and live support@ / grievance@eventghuru.in inboxes.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
                   <div className="p-s rounded bg-error/5 border border-error/30 space-y-xs">
                     <label className="flex items-center gap-xs font-semibold text-error">
                       <input

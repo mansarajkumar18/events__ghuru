@@ -62,7 +62,7 @@ export function SystemHealthSection({
           </div>
           {health && (
             <span className="font-label text-label-sm text-purple-light tabular-nums">
-              Checked {formatTimeIst(health.checkedAt)} • Env: {health.environment}
+              Checked {formatTimeIst(health.checkedAt)} • Live Health Probe
             </span>
           )}
         </div>

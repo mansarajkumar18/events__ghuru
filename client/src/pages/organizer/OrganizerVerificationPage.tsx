@@ -53,7 +53,7 @@ export function OrganizerVerificationPage() {
 
   const [brandName, setBrandName] = useState('');
   const [legalName, setLegalName] = useState('');
-  const [city, setCity] = useState('Chennai');
+  const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
   const [pan, setPan] = useState('');
   const [gstin, setGstin] = useState('');

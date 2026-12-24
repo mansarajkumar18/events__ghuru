@@ -1,6 +1,8 @@
 import { prisma } from '../config/postgres.js';
 import { maskEmail, maskName } from '../utils/privacy.js';
 import { asJsonArray, withMongoId } from '../utils/prismaCompat.js';
+import { isEventLiveBookable, shouldExcludeDemoData } from './catalogDefinition.js';
+import { computeMonotonicFunnelStages } from './funnelService.js';
 
 const IST_OFFSET_MS = 19800000; // +05:30
 
@@ -21,6 +23,7 @@ export interface DashboardQueryFilters {
   city?: string;
   category?: string;
   organizerId?: string; // OrganizerProfile.id or userId
+  excludeDemo?: boolean;
 }
 
 export interface DateWindow {
@@ -271,15 +274,19 @@ export function computePeriodMetrics(params: {
   };
 }
 
-async function resolveEventScope(filters: DashboardQueryFilters) {
+async function resolveEventScope(filters: DashboardQueryFilters, excludeDemo = false) {
   const eventWhere: Record<string, unknown> = {};
+  if (excludeDemo) eventWhere.isDemo = false;
   if (filters.city && filters.city !== 'All') eventWhere.city = filters.city;
   if (filters.category && filters.category !== 'All') eventWhere.category = filters.category;
 
   let organizerUserId: string | null = null;
   if (filters.organizerId && filters.organizerId !== 'All') {
     const org = await prisma.organizerProfile.findFirst({
-      where: { OR: [{ id: filters.organizerId }, { userId: filters.organizerId }] },
+      where: {
+        OR: [{ id: filters.organizerId }, { userId: filters.organizerId }],
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
       select: { userId: true },
     });
     organizerUserId = org?.userId ?? filters.organizerId;
@@ -311,11 +318,13 @@ function buildBookingWhere(
   start: Date,
   end: Date,
   scope: Awaited<ReturnType<typeof resolveEventScope>>,
-  filters: DashboardQueryFilters
+  filters: DashboardQueryFilters,
+  excludeDemo = false
 ) {
   const where: Record<string, unknown> = {
     createdAt: { gte: start, lte: end },
   };
+  if (excludeDemo) where.isDemo = false;
   if (filters.city && filters.city !== 'All') where.city = filters.city;
   if (scope.hasFilter) {
     where.eventMongoId = { in: scope.eventIds.length ? scope.eventIds : ['__none__'] };
@@ -357,9 +366,10 @@ async function fetchPeriodData(
   start: Date,
   end: Date,
   scope: Awaited<ReturnType<typeof resolveEventScope>>,
-  filters: DashboardQueryFilters
+  filters: DashboardQueryFilters,
+  excludeDemo = false
 ) {
-  const bookingWhere = buildBookingWhere(start, end, scope, filters);
+  const bookingWhere = buildBookingWhere(start, end, scope, filters, excludeDemo);
   const bookings = await prisma.booking.findMany({
     where: bookingWhere,
     select: {
@@ -385,6 +395,7 @@ async function fetchPeriodData(
     prisma.payment.findMany({
       where: {
         paidAt: { gte: start, lte: end },
+        ...(excludeDemo ? { isDemo: false } : {}),
         ...(scope.hasFilter
           ? { bookingId: { in: bookingIds.length ? bookingIds : ['__none__'] } }
           : {}),
@@ -395,6 +406,7 @@ async function fetchPeriodData(
       where: {
         processedAt: { gte: start, lte: end },
         status: 'PROCESSED',
+        ...(excludeDemo ? { isDemo: false } : {}),
         ...(scope.hasFilter
           ? { bookingId: { in: bookingIds.length ? bookingIds : ['__none__'] } }
           : {}),
@@ -404,7 +416,7 @@ async function fetchPeriodData(
     prisma.ticket.findMany({
       where: {
         createdAt: { gte: start, lte: end },
-        ...(scope.hasFilter
+        ...(excludeDemo || scope.hasFilter
           ? { bookingId: { in: bookingIds.length ? bookingIds : ['__none__'] } }
           : {}),
       },
@@ -420,8 +432,12 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
   const compareEnabled = filters.compare !== false;
   const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
   const defaultCommissionRate = config?.commissionPercent ?? 8.0;
+  const excludeDemo = await shouldExcludeDemoData({
+    excludeDemoOverride: filters.excludeDemo,
+    configFlags: config?.featureFlags,
+  });
 
-  const scope = await resolveEventScope(filters);
+  const scope = await resolveEventScope(filters, excludeDemo);
   const now = new Date();
   const ist = getIstParts(now);
   const todayStartIst = istMidnightUtc(ist.year, ist.month, ist.day);
@@ -438,7 +454,7 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
     openReports,
     payoutDueAgg,
   ] = await Promise.all([
-    fetchPeriodData(window.start, window.end, scope, filters),
+    fetchPeriodData(window.start, window.end, scope, filters, excludeDemo),
     prisma.user.count({
       where: {
         role: 'USER',
@@ -447,25 +463,45 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
       },
     }),
     prisma.organizerProfile.count({
-      where: { createdAt: { gte: window.start, lte: window.end } },
+      where: {
+        createdAt: { gte: window.start, lte: window.end },
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
     }),
     prisma.event.count({
       where: {
         status: 'PENDING_APPROVAL',
+        ...(excludeDemo ? { isDemo: false } : {}),
         ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
         ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
         ...(scope.organizerUserId ? { organizerPgId: scope.organizerUserId } : {}),
       },
     }),
-    prisma.organizerProfile.count({ where: { kycStatus: 'PENDING' } }),
+    prisma.organizerProfile.count({
+      where: {
+        kycStatus: 'PENDING',
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
+    }),
     prisma.refund.aggregate({
-      where: { status: 'PENDING' },
+      where: {
+        status: 'PENDING',
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
       _count: { _all: true },
       _sum: { amountInr: true },
     }),
-    prisma.moderationReport.count({ where: { status: 'OPEN' } }),
+    prisma.moderationReport.count({
+      where: {
+        status: 'OPEN',
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
+    }),
     prisma.payout.aggregate({
-      where: { status: { in: ['SCHEDULED', 'PROCESSING'] } },
+      where: {
+        status: { in: ['SCHEDULED', 'PROCESSING'] },
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
       _sum: { amountInr: true },
       _count: { _all: true },
     }),
@@ -491,6 +527,7 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
       where: {
         userId: { in: periodUserIds },
         status: { in: ['CONFIRMED', 'REFUNDED'] },
+        ...(excludeDemo ? { isDemo: false } : {}),
       },
       _count: { _all: true },
     });
@@ -498,8 +535,11 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
     repeatBuyerPct = Number(((repeatCount / periodUserIds.length) * 100).toFixed(1));
   }
 
-  // Event inventory counts (Live / Starting Today / Next 7d)
-  const liveEvents = scope.events.filter((e) => e.status === 'LIVE');
+  // Event inventory counts (Live future-bookable vs ended — strictly matches Customer & Organizer)
+  const liveEvents = scope.events.filter((e) => isEventLiveBookable(e, now, excludeDemo));
+  const endedLiveCount = scope.events.filter(
+    (e) => e.status === 'LIVE' && !(excludeDemo && e.isDemo) && !isEventLiveBookable(e, now, excludeDemo)
+  ).length;
   const startingTodayCount = liveEvents.filter(
     (e) => e.startAt && e.startAt >= todayStartIst && e.startAt <= todayEndIst
   ).length;
@@ -510,7 +550,7 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
   let deltas: Record<string, KpiDelta> | null = null;
   if (compareEnabled) {
     const [prevData, prevUsers, prevOrgs] = await Promise.all([
-      fetchPeriodData(window.prevStart, window.prevEnd, scope, filters),
+      fetchPeriodData(window.prevStart, window.prevEnd, scope, filters, excludeDemo),
       prisma.user.count({
         where: {
           role: 'USER',
@@ -519,7 +559,10 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
         },
       }),
       prisma.organizerProfile.count({
-        where: { createdAt: { gte: window.prevStart, lte: window.prevEnd } },
+        where: {
+          createdAt: { gte: window.prevStart, lte: window.prevEnd },
+          ...(excludeDemo ? { isDemo: false } : {}),
+        },
       }),
     ]);
 
@@ -575,6 +618,8 @@ export async function getAdminDashboardKpis(filters: DashboardQueryFilters) {
     kpis: {
       ...current,
       liveEventsCount: liveEvents.length,
+      endedLiveCount,
+      excludeDemoApplied: excludeDemo,
       startingTodayCount,
       next7DaysCount,
       newUsersCount,
@@ -608,7 +653,8 @@ export async function getActionRequiredQueue(filters: DashboardQueryFilters): Pr
   items: ActionQueueItem[];
   lastUpdatedAt: string;
 }> {
-  const scope = await resolveEventScope(filters);
+  const excludeDemo = await shouldExcludeDemoData({ excludeDemoOverride: filters.excludeDemo });
+  const scope = await resolveEventScope(filters, excludeDemo);
   const now = Date.now();
   const in24h = new Date(now + 86400000);
   const since24h = new Date(now - 86400000);
@@ -628,6 +674,7 @@ export async function getActionRequiredQueue(filters: DashboardQueryFilters): Pr
     prisma.event.findMany({
       where: {
         status: 'PENDING_APPROVAL',
+        ...(excludeDemo ? { isDemo: false } : {}),
         ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
         ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
         ...(scope.organizerUserId ? { organizerPgId: scope.organizerUserId } : {}),
@@ -636,37 +683,37 @@ export async function getActionRequiredQueue(filters: DashboardQueryFilters): Pr
       select: { createdAt: true },
     }),
     prisma.organizerProfile.findMany({
-      where: { kycStatus: 'PENDING' },
+      where: { kycStatus: 'PENDING', ...(excludeDemo ? { isDemo: false } : {}) },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
     }),
     prisma.refund.findMany({
-      where: { status: 'PENDING' },
+      where: { status: 'PENDING', ...(excludeDemo ? { isDemo: false } : {}) },
       orderBy: { requestedAt: 'asc' },
       select: { requestedAt: true, amountInr: true },
     }),
     prisma.refund.findMany({
-      where: { status: 'FAILED' },
+      where: { status: 'FAILED', ...(excludeDemo ? { isDemo: false } : {}) },
       orderBy: { requestedAt: 'asc' },
       select: { requestedAt: true, amountInr: true },
     }),
     prisma.moderationReport.findMany({
-      where: { status: 'OPEN' },
+      where: { status: 'OPEN', ...(excludeDemo ? { isDemo: false } : {}) },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
     }),
     prisma.review.findMany({
-      where: { moderationStatus: 'FLAGGED' },
+      where: { moderationStatus: 'FLAGGED', ...(excludeDemo ? { isDemo: false } : {}) },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
     }),
     prisma.payout.findMany({
-      where: { status: { in: ['FAILED', 'ON_HOLD'] } },
+      where: { status: { in: ['FAILED', 'ON_HOLD'] }, ...(excludeDemo ? { isDemo: false } : {}) },
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true, amountInr: true },
     }),
     prisma.payment.findMany({
-      where: { status: 'FAILED', paidAt: { gte: since24h } },
+      where: { status: 'FAILED', paidAt: { gte: since24h }, ...(excludeDemo ? { isDemo: false } : {}) },
       orderBy: { paidAt: 'asc' },
       select: { paidAt: true, amountInr: true },
     }),
@@ -676,7 +723,10 @@ export async function getActionRequiredQueue(filters: DashboardQueryFilters): Pr
       select: { receivedAt: true },
     }),
     prisma.payment.findMany({
-      where: { reconciliationStatus: { notIn: ['MATCHED', 'RESOLVED'] } },
+      where: {
+        reconciliationStatus: { notIn: ['MATCHED', 'RESOLVED'] },
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
       orderBy: { paidAt: 'asc' },
       select: { paidAt: true, amountInr: true },
     }),
@@ -867,7 +917,8 @@ export async function getActionRequiredQueue(filters: DashboardQueryFilters): Pr
 }
 
 export async function getLivePulse(filters: DashboardQueryFilters) {
-  const scope = await resolveEventScope(filters);
+  const excludeDemo = await shouldExcludeDemoData({ excludeDemoOverride: filters.excludeDemo });
+  const scope = await resolveEventScope(filters, excludeDemo);
   const now = new Date();
   const min15Ago = new Date(now.getTime() - 15 * 60000);
   const hour1Ago = new Date(now.getTime() - 60 * 60000);
@@ -882,6 +933,7 @@ export async function getLivePulse(filters: DashboardQueryFilters) {
     ? { eventMongoId: { in: scope.eventIds.length ? scope.eventIds : ['__none__'] } }
     : {};
   const cityFilter = filters.city && filters.city !== 'All' ? { city: filters.city } : {};
+  const demoFilter = excludeDemo ? { isDemo: false } : {};
 
   const [
     bookings15m,
@@ -899,6 +951,7 @@ export async function getLivePulse(filters: DashboardQueryFilters) {
         createdAt: { gte: min15Ago },
         ...eventFilter,
         ...cityFilter,
+        ...demoFilter,
       },
     }),
     prisma.booking.count({
@@ -907,6 +960,7 @@ export async function getLivePulse(filters: DashboardQueryFilters) {
         createdAt: { gte: hour1Ago },
         ...eventFilter,
         ...cityFilter,
+        ...demoFilter,
       },
     }),
     prisma.booking.aggregate({
@@ -915,6 +969,7 @@ export async function getLivePulse(filters: DashboardQueryFilters) {
         createdAt: { gte: todayStartIst, lte: now },
         ...eventFilter,
         ...cityFilter,
+        ...demoFilter,
       },
       _sum: { totalInr: true },
       _count: { _all: true },
@@ -925,14 +980,19 @@ export async function getLivePulse(filters: DashboardQueryFilters) {
         createdAt: { gte: yesterdayStartIst, lte: yesterdaySameTimeIst },
         ...eventFilter,
         ...cityFilter,
+        ...demoFilter,
       },
       _sum: { totalInr: true },
     }),
     prisma.ticket.count({
-      where: { status: 'USED', checkedInAt: { gte: todayStartIst } },
+      where: {
+        status: 'USED',
+        checkedInAt: { gte: todayStartIst },
+        ...(excludeDemo ? { booking: { isDemo: false } } : {}),
+      },
     }),
     prisma.booking.findMany({
-      where: { ...eventFilter, ...cityFilter },
+      where: { ...eventFilter, ...cityFilter, ...demoFilter },
       take: 6,
       orderBy: { createdAt: 'desc' },
       select: {
@@ -947,6 +1007,7 @@ export async function getLivePulse(filters: DashboardQueryFilters) {
       },
     }),
     prisma.refund.findMany({
+      where: demoFilter,
       take: 4,
       orderBy: { requestedAt: 'desc' },
       include: { booking: { select: { bookingCode: true, eventTitle: true } } },
@@ -1019,20 +1080,26 @@ export async function getDashboardPerformance(filters: DashboardQueryFilters) {
   const window = resolveDateWindow(filters.range, filters.from, filters.to);
   const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
   const defaultCommissionRate = config?.commissionPercent ?? 8.0;
-  const scope = await resolveEventScope(filters);
+  const excludeDemo = await shouldExcludeDemoData({
+    excludeDemoOverride: filters.excludeDemo,
+    configFlags: config?.featureFlags,
+  });
+  const scope = await resolveEventScope(filters, excludeDemo);
 
   const [curData, prevData, organizers, openReports, earliestTrack, trackAgg, checkedInCount] =
     await Promise.all([
-      fetchPeriodData(window.start, window.end, scope, filters),
-      fetchPeriodData(window.prevStart, window.prevEnd, scope, filters),
+      fetchPeriodData(window.start, window.end, scope, filters, excludeDemo),
+      fetchPeriodData(window.prevStart, window.prevEnd, scope, filters, excludeDemo),
       prisma.organizerProfile.findMany({
+        where: excludeDemo ? { isDemo: false } : undefined,
         select: { id: true, userId: true, brandName: true, kycStatus: true, createdAt: true },
       }),
       prisma.moderationReport.findMany({
-        where: { status: 'OPEN' },
+        where: { status: 'OPEN', ...(excludeDemo ? { isDemo: false } : {}) },
         select: { targetId: true, targetType: true },
       }),
       prisma.analyticsEvent.findFirst({
+        where: excludeDemo ? { isDemo: false } : undefined,
         orderBy: { createdAt: 'asc' },
         select: { createdAt: true },
       }),
@@ -1040,6 +1107,7 @@ export async function getDashboardPerformance(filters: DashboardQueryFilters) {
         by: ['stage'],
         where: {
           createdAt: { gte: window.start, lte: window.end },
+          ...(excludeDemo ? { isDemo: false } : {}),
           ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
           ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
         },
@@ -1049,6 +1117,7 @@ export async function getDashboardPerformance(filters: DashboardQueryFilters) {
         where: {
           status: 'USED',
           checkedInAt: { gte: window.start, lte: window.end },
+          ...(excludeDemo ? { booking: { isDemo: false } } : {}),
         },
       }),
     ]);
@@ -1171,21 +1240,19 @@ export async function getDashboardPerformance(filters: DashboardQueryFilters) {
     successRatePct: m.attempts > 0 ? Number(((m.orders / m.attempts) * 100).toFixed(1)) : 0,
   }));
 
-  // 4. Real Tracked Booking Funnel
+  // 4. Real Tracked Booking Funnel (canonical order, monotonic, <1% aware)
   const stageCounts = new Map(trackAgg.map((t) => [t.stage, t._count._all]));
   const totalPaymentAttempted = curData.payments.length;
   const totalPaymentSuccess = curData.payments.filter(
     (p) => p.status === 'CAPTURED' || p.status === 'REFUNDED'
   ).length;
 
-  const funnelStages = [
-    { key: 'EVENT_VIEW', label: 'Event Views', count: stageCounts.get('EVENT_VIEW') || 0 },
-    { key: 'EVENT_DETAIL', label: 'Event Detail', count: stageCounts.get('EVENT_DETAIL') || 0 },
-    { key: 'CHECKOUT_STARTED', label: 'Checkout Started', count: stageCounts.get('CHECKOUT_STARTED') || 0 },
-    { key: 'PAYMENT_ATTEMPTED', label: 'Payment Attempted', count: Math.max(stageCounts.get('PAYMENT_ATTEMPTED') || 0, totalPaymentAttempted) },
-    { key: 'PAYMENT_SUCCESSFUL', label: 'Payment Successful', count: Math.max(stageCounts.get('PAYMENT_SUCCESSFUL') || 0, totalPaymentSuccess) },
-    { key: 'CHECKED_IN', label: 'Checked In', count: Math.max(stageCounts.get('CHECKED_IN') || 0, checkedInCount) },
-  ];
+  const funnelStages = computeMonotonicFunnelStages({
+    rawStageCounts: stageCounts,
+    fallbackPaymentAttempts: totalPaymentAttempted,
+    fallbackPaymentSuccesses: totalPaymentSuccess,
+    fallbackCheckedIn: checkedInCount,
+  });
 
   // 5. Top Events, Organizers, Velocity & At-Risk Events
   const ticketCountByBooking = new Map<string, number>();

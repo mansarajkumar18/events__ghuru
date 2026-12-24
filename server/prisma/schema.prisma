@@ -179,6 +179,7 @@ model OrganizerProfile {
   kycNotes            String?
   kycExpiresAt        DateTime?
   status              AccountStatus          @default(ACTIVE)
+  isDemo              Boolean                @default(false)
   suspendedReason     String?
   featuredBadge       Boolean                @default(false)
   commissionRate          Float                  @default(8.0)
@@ -254,6 +255,7 @@ model Booking {
   discountInr       Int           @default(0)
   totalInr          Int
   promoCode         String?
+  isDemo            Boolean       @default(false)
   utmSource         String?
   utmCampaign       String?
   bannerSlot        String?
@@ -317,6 +319,8 @@ model Payment {
   bankCode             String?
   amountInr            Int
   status               PaymentStatus        @default(CAPTURED)
+  isSimulated          Boolean              @default(false)
+  isDemo               Boolean              @default(false)
   failureCode          String?
   failureReason        String?
   plainFailureReason   String?
@@ -362,6 +366,7 @@ model Refund {
   refundMethod            String       @default("ORIGINAL_PAYMENT")
   customerConsentedWallet Boolean      @default(false)
   status                  RefundStatus @default(PENDING)
+  isDemo                  Boolean      @default(false)
   adminNotes              String?
   razorpayRefundId        String?      @unique
   idempotencyKey          String?      @unique
@@ -425,6 +430,7 @@ model Payout {
   carryForwardInr     Int              @default(0)
   periodLabel         String
   status              PayoutStatus     @default(SCHEDULED)
+  isDemo              Boolean          @default(false)
   transferMode        String           @default("MANUAL_BANK_FILE")
   razorpayPayoutId    String?          @unique
   idempotencyKey      String?          @unique
@@ -474,6 +480,7 @@ model PromoCode {
   applicableOrganizerId String?
   startsAt              DateTime?
   active                Boolean           @default(true)
+  isDemo                Boolean           @default(false)
   expiresAt             DateTime?
   notes                 String?
   createdAt             DateTime          @default(now())
@@ -650,6 +657,7 @@ model Event {
   timeBucket                String   @default("THIS_WEEKEND")
   availabilityStatus        String   @default("AVAILABLE")
   status                    String   @default("LIVE")
+  isDemo                    Boolean  @default(false)
   featured                  Boolean  @default(false)
   trending                  Boolean  @default(false)
   reasonTag                 String   @default("Instant QR ticket")
@@ -735,6 +743,7 @@ model Review {
   moderatedBy          String?
   moderatedAt          DateTime?
   moderationNote       String?
+  isDemo               Boolean   @default(false)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -760,6 +769,7 @@ model ModerationReport {
   reporterName         String    @default("Community User")
   severity             String    @default("MEDIUM")
   status               String    @default("OPEN")
+  isDemo               Boolean   @default(false)
   actionTaken          String    @default("NONE")
   resolutionNote       String?
   resolvedByName       String?
@@ -817,7 +827,7 @@ model PlatformConfig {
   notificationTemplates       Json     @default("[]")
   cmsPages                    Json     @default("[]")
   announcementBar             Json     @default("{\"active\":false,\"text\":\"\",\"linkLabel\":\"\",\"linkUrl\":\"\"}")
-  featureFlags                Json     @default("{\"verifiedReviewsOnly\":true,\"allowWalletRefunds\":true,\"autoModerationFilter\":true,\"strictKycPaidEvents\":true,\"bannerAttributionTracking\":true}")
+  featureFlags                Json     @default("{\"verifiedReviewsOnly\":true,\"allowWalletRefunds\":true,\"autoModerationFilter\":true,\"strictKycPaidEvents\":true,\"bannerAttributionTracking\":true,\"excludeDemoData\":false}")
   maintenanceMode             Json     @default("{\"enabled\":false,\"message\":\"Event Ghuru is undergoing scheduled maintenance. Please check back shortly.\",\"allowAdminBypass\":true}")
   securityConfig              Json     @default("{\"ipAllowlistEnabled\":false,\"superAdminIpAllowlist\":[],\"adminSessionTimeoutHours\":12,\"alertThresholds\":{\"paymentFailRateWarnPct\":15,\"paymentFailRateCritPct\":30,\"refundSpikeWarnPct\":10,\"webhookSilentHours\":24}}")
   adminRoles                  Json     @default("[]")
@@ -873,9 +883,12 @@ model AnalyticsEvent {
   isReturning   Boolean  @default(false)
   sessionId     String?
   userPgId      String?
+  dedupeKey     String?  @unique
+  isDemo        Boolean  @default(false)
   createdAt     DateTime @default(now())
 
   @@index([stage, createdAt])
+  @@index([stage, isDemo, createdAt])
   @@index([stage, category, createdAt])
   @@index([createdAt])
   @@index([eventId])

@@ -7,6 +7,8 @@ import {
   toIstDateKey,
   type DashboardQueryFilters,
 } from './metricsService.js';
+import { shouldExcludeDemoData } from './catalogDefinition.js';
+import { normalizeFunnelStage } from './funnelService.js';
 import { asJsonArray } from '../utils/prismaCompat.js';
 
 export function classifyPriceBand(priceInr: number): string {
@@ -157,10 +159,14 @@ export async function getComprehensiveAnalytics(
   granularity: 'day' | 'week' | 'month' = 'day'
 ) {
   const window = resolveDateWindow(filters.range, filters.from, filters.to);
-  const [kpiSummary, perfSummary, config] = await Promise.all([
+  const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
+  const excludeDemo = await shouldExcludeDemoData({
+    excludeDemoOverride: filters.excludeDemo,
+    configFlags: config?.featureFlags,
+  });
+  const [kpiSummary, perfSummary] = await Promise.all([
     getAdminDashboardKpis(filters),
     getDashboardPerformance(filters),
-    prisma.platformConfig.findUnique({ where: { key: 'default' } }),
   ]);
 
   const defaultCommRate = config?.commissionPercent ?? 8.0;
@@ -178,6 +184,7 @@ export async function getComprehensiveAnalytics(
     reviewsInRange,
   ] = await Promise.all([
     prisma.event.findMany({
+      where: excludeDemo ? { isDemo: false } : undefined,
       select: {
         id: true,
         title: true,
@@ -194,21 +201,32 @@ export async function getComprehensiveAnalytics(
         status: true,
       },
     }),
-    prisma.organizerProfile.findMany({ select: { id: true, userId: true, brandName: true } }),
+    prisma.organizerProfile.findMany({
+      where: excludeDemo ? { isDemo: false } : undefined,
+      select: { id: true, userId: true, brandName: true },
+    }),
     prisma.booking.findMany({
       where: {
         createdAt: { gte: window.start, lte: window.end },
+        ...(excludeDemo ? { isDemo: false } : {}),
         ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
         ...(filters.organizerId ? { organizerPgId: filters.organizerId } : {}),
       },
       include: { tickets: { select: { status: true } } },
     }),
     prisma.refund.findMany({
-      where: { status: 'PROCESSED', processedAt: { gte: window.start, lte: window.end } },
+      where: {
+        status: 'PROCESSED',
+        processedAt: { gte: window.start, lte: window.end },
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
       select: { bookingId: true, amountInr: true, processedAt: true },
     }),
     prisma.ticket.findMany({
-      where: { createdAt: { gte: window.start, lte: window.end } },
+      where: {
+        createdAt: { gte: window.start, lte: window.end },
+        ...(excludeDemo ? { booking: { isDemo: false } } : {}),
+      },
       select: { bookingId: true, status: true, priceInr: true },
     }),
     prisma.user.findMany({
@@ -216,20 +234,26 @@ export async function getComprehensiveAnalytics(
       select: { id: true, createdAt: true, city: true },
     }),
     prisma.booking.findMany({
+      where: excludeDemo ? { isDemo: false } : undefined,
       select: { userId: true, totalInr: true, status: true, createdAt: true, city: true },
     }),
     prisma.analyticsEvent.findMany({
       where: {
         createdAt: { gte: window.start, lte: window.end },
+        ...(excludeDemo ? { isDemo: false } : {}),
         ...(filters.city && filters.city !== 'All' ? { city: filters.city } : {}),
         ...(filters.category && filters.category !== 'All' ? { category: filters.category } : {}),
       },
     }),
-    prisma.promoCode.findMany({ orderBy: { usedCount: 'desc' } }),
+    prisma.promoCode.findMany({
+      where: excludeDemo ? { isDemo: false } : undefined,
+      orderBy: { usedCount: 'desc' },
+    }),
     prisma.review.findMany({
       where: {
         createdAt: { gte: window.start, lte: window.end },
         moderationStatus: 'PUBLISHED',
+        ...(excludeDemo ? { isDemo: false } : {}),
       },
       select: { rating: true, createdAt: true, eventId: true },
     }),
@@ -270,12 +294,13 @@ export async function getComprehensiveAnalytics(
         success: 0,
         checkin: 0,
       };
-      if (ev.stage === 'EVENT_VIEW') cur.views += 1;
-      else if (ev.stage === 'EVENT_DETAIL') cur.detail += 1;
-      else if (ev.stage === 'CHECKOUT_STARTED') cur.checkout += 1;
-      else if (ev.stage === 'PAYMENT_ATTEMPTED') cur.attempt += 1;
-      else if (ev.stage === 'PAYMENT_SUCCESSFUL') cur.success += 1;
-      else if (ev.stage === 'CHECKED_IN') cur.checkin += 1;
+      const norm = normalizeFunnelStage(ev.stage);
+      if (norm === 'EVENT_VIEW') cur.views += 1;
+      else if (norm === 'EVENT_DETAIL') cur.detail += 1;
+      else if (norm === 'CHECKOUT_STARTED') cur.checkout += 1;
+      else if (norm === 'PAYMENT_ATTEMPTED') cur.attempt += 1;
+      else if (norm === 'PAYMENT_SUCCEEDED') cur.success += 1;
+      else if (norm === 'CHECKED_IN') cur.checkin += 1;
       seg.set(k, cur);
     }
     return Array.from(seg.values())
@@ -530,14 +555,18 @@ export async function getComprehensiveAnalytics(
     };
   });
 
-  const totalViews = perfSummary.funnel.stages[0]?.count || 0;
-
   return {
-    // Backwards-compatible fields for any existing consumer
+    // Backwards-compatible + Phase 1 enriched dual-% funnel summary
     funnel: perfSummary.funnel.stages.map((s) => ({
+      key: s.key,
       stage: s.label,
       count: s.count,
-      pct: totalViews > 0 ? Math.round((s.count / totalViews) * 100) : 0,
+      pct: s.pctFromFirst,
+      pctLabel: s.pctFromFirstLabel,
+      pctFromFirst: s.pctFromFirst,
+      pctFromFirstLabel: s.pctFromFirstLabel,
+      pctFromPrev: s.pctFromPrev,
+      pctFromPrevLabel: s.pctFromPrevLabel,
     })),
     collectingSince: perfSummary.funnel.collectingSince,
     categoryPerformance: perfSummary.byCategory.map((c) => ({

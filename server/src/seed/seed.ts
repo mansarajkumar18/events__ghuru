@@ -179,25 +179,8 @@ async function seed() {
     },
   });
 
-  await prisma.payout.createMany({
-    data: [
-      {
-        organizerId: orgProfile.id,
-        payoutRef: 'PAY-EG-2026-114',
-        amountInr: 412500,
-        periodLabel: '01 Dec – 07 Dec 2026',
-        status: 'PAID',
-        settledAt: new Date(Date.now() - 6 * 86400000),
-      },
-      {
-        organizerId: orgProfile.id,
-        payoutRef: 'PAY-EG-2026-121',
-        amountInr: 84500,
-        periodLabel: '14 Dec – 20 Dec 2026',
-        status: 'SCHEDULED',
-      },
-    ],
-  });
+  // Contradictory fake payout seed rows (₹4.12L / ₹84.5k against ₹8.8k GMV) removed in Phase 1 audit.
+  // Organizers earn real eligible payouts derived from settled bookings via payoutService.ts.
 
   // PlatformConfig in PostgreSQL
   await prisma.platformConfig.create({
@@ -672,7 +655,7 @@ async function seed() {
     ],
   });
 
-  // Promo codes in PostgreSQL
+  // Seed promo codes marked inactive/isDemo with honest 0 fake usage count
   await prisma.promoCode.createMany({
     data: [
       {
@@ -682,7 +665,10 @@ async function seed() {
         discountValue: 100,
         minOrderInr: 499,
         usageLimit: 1000,
-        usedCount: 142,
+        usedCount: 0,
+        active: false,
+        isDemo: true,
+        notes: 'Demo seed coupon (inactive by default after Phase 1 audit)',
       },
       {
         code: 'EARLY15',
@@ -692,7 +678,10 @@ async function seed() {
         maxDiscountInr: 500,
         minOrderInr: 999,
         usageLimit: 500,
-        usedCount: 64,
+        usedCount: 0,
+        active: false,
+        isDemo: true,
+        notes: 'Demo seed coupon (inactive by default after Phase 1 audit)',
       },
     ],
   });

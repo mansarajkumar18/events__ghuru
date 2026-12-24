@@ -19,6 +19,8 @@ interface PaymentRow {
   bankCode: string | null;
   amountInr: number;
   status: string;
+  isSimulated?: boolean;
+  isDemo?: boolean;
   failureCode: string | null;
   plainFailureReason: string | null;
   reconciliationStatus: string;
@@ -590,7 +592,14 @@ export function PaymentsMonitoringPage() {
                           )}
                         </td>
                         <td className="p-md space-y-micro">
-                          <StatusPill label={p.status} tone={statusTone(p.status)} />
+                          <div className="flex flex-wrap gap-micro">
+                            <StatusPill label={p.status} tone={statusTone(p.status)} />
+                            {(p.isSimulated ||
+                              p.razorpayPaymentId?.startsWith('pay_sandbox_') ||
+                              p.provider.toLowerCase().includes('simulated')) && (
+                              <StatusPill label="TEST / SIMULATED" tone="warning" />
+                            )}
+                          </div>
                           {p.reconciliationStatus !== 'MATCHED' && (
                             <div>
                               <StatusPill

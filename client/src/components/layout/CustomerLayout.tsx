@@ -182,14 +182,6 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
                   <span className="material-symbols-outlined text-[17px] sm:text-[18px]" aria-hidden="true">person</span>
                   <span className="hidden md:inline">{user.name.split(' ')[0]}</span>
                 </Link>
-                {user.role === 'ADMIN' && (
-                  <Link
-                    to="/admin/dashboard"
-                    className="hidden xl:inline-flex min-h-[44px] px-sm rounded-md bg-navy-surface border border-electric-purple text-purple-light font-label text-label-md items-center hover:bg-electric-purple/20 transition"
-                  >
-                    Admin
-                  </Link>
-                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -302,7 +294,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
         <div className="border-t border-navy-surface">
           <div className="max-w-container-max mx-auto px-sm md:px-md py-md flex flex-col md:flex-row items-center justify-between gap-sm">
             <p className="font-label text-label-sm text-purple-light">
-              © 2026 Event Ghuru • [Legal Entity Review Pending]
+              © 2026 Event Ghuru. All rights reserved.
             </p>
             <p className="font-label text-label-sm text-purple-light">
               Payments via Razorpay: UPI • RuPay • Visa • Mastercard • NetBanking

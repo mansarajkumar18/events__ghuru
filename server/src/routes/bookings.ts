@@ -18,6 +18,7 @@ import {
   resolveEffectiveCommissionRate,
   validatePromoEligibility,
 } from '../services/settingsService.js';
+import { recordFunnelEvent } from '../services/funnelService.js';
 import { asJsonArray, asJsonObject, withMongoId } from '../utils/prismaCompat.js';
 
 const router = Router();
@@ -606,6 +607,7 @@ router.post('/initiate', optionalAuth, async (req: AuthRequest, res, next) => {
     const selectedAddOns: ValidatedAddOnInput[] = Array.isArray(addOns) ? addOns : [];
     const attendeeList: Array<{ name?: string }> = Array.isArray(attendees) ? attendees : [];
     const platformCfg = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
+    const gatewayConfigured = isRazorpayConfigured();
 
     const txResult = await prisma.$transaction(
       async (tx) => {
@@ -676,15 +678,23 @@ router.post('/initiate', optionalAuth, async (req: AuthRequest, res, next) => {
             idempotencyKey: cleanKey,
             sessionId: sessionId ? String(sessionId) : null,
             holdToken: holdToken ? String(holdToken) : null,
+            isDemo: Boolean(ctx.event.isDemo),
             payments: {
               create: {
                 userId: req.user?.id ?? null,
                 txnRef,
                 method: (paymentMethod || 'UPI') as 'UPI' | 'CARD' | 'NETBANKING' | 'WALLET',
-                provider: paymentProvider || 'Razorpay',
+                provider: gatewayConfigured
+                  ? paymentProvider || 'Razorpay'
+                  : `Simulated Test Mode (${paymentMethod || 'UPI'})`,
                 amountInr: ctx.totalInr,
                 status: 'PENDING',
+                isSimulated: !gatewayConfigured,
+                isDemo: Boolean(ctx.event.isDemo),
                 reconciliationStatus: 'MATCHED',
+                reconciliationNotes: gatewayConfigured
+                  ? null
+                  : 'TEST / SIMULATED — Non-gateway sandbox order',
               },
             },
           },
@@ -715,6 +725,26 @@ router.post('/initiate', optionalAuth, async (req: AuthRequest, res, next) => {
         where: { id: txResult.payment.id },
         data: { razorpayOrderId: `order_sandbox_${txResult.pendingBooking.bookingCode}` },
       });
+    }
+
+    const ua = req.header('user-agent') || '';
+    const device = /mobile|android|iphone/i.test(ua) ? 'MOBILE' : 'DESKTOP';
+    for (const stage of ['CHECKOUT_STARTED', 'PAYMENT_ATTEMPTED'] as const) {
+      recordFunnelEvent({
+        stage,
+        eventId: txResult.event.id,
+        organizerPgId: txResult.event.organizerPgId,
+        city: txResult.event.city,
+        category: txResult.event.category,
+        device,
+        utmSource: utmSource ? String(utmSource) : 'direct',
+        utmCampaign: utmCampaign ? String(utmCampaign) : null,
+        bannerSlot: bannerSlot ? String(bannerSlot) : null,
+        sessionId: sessionId ? String(sessionId) : txResult.pendingBooking.bookingCode,
+        userPgId: req.user?.id ?? null,
+        orderRef: txResult.pendingBooking.bookingCode,
+        isDemo: Boolean(txResult.event.isDemo),
+      }).catch(() => {});
     }
 
     res.status(201).json({
@@ -768,7 +798,9 @@ router.post('/verify-payment', optionalAuth, async (req: AuthRequest, res, next)
           include: { tickets: true, payments: true },
         });
         if (!booking) throw new BookingHttpError(404, 'Booking not found');
-        if (booking.status === 'CONFIRMED') return booking;
+        if (booking.status === 'CONFIRMED') {
+          return { booking, event: null as typeof booking extends never ? never : Awaited<ReturnType<typeof tx.event.findUnique>> };
+        }
 
         await tx.$queryRawUnsafe(`SELECT id FROM "Event" WHERE id = $1 FOR UPDATE`, booking.eventMongoId);
         const event = await tx.event.findUnique({ where: { id: booking.eventMongoId } });
@@ -810,15 +842,34 @@ router.post('/verify-payment', optionalAuth, async (req: AuthRequest, res, next)
           ticketSpecs,
         });
 
-        return tx.booking.findUnique({
-          where: { id: booking.id },
-          include: { tickets: true, payments: true },
-        });
+        return {
+          booking: await tx.booking.findUnique({
+            where: { id: booking.id },
+            include: { tickets: true, payments: true },
+          }),
+          event,
+        };
       },
       { maxWait: 15000, timeout: 60000 }
     );
 
-    res.json({ verified: true, booking: confirmed });
+    if (confirmed.booking && confirmed.event) {
+      recordFunnelEvent({
+        stage: 'PAYMENT_SUCCEEDED',
+        eventId: confirmed.event.id,
+        organizerPgId: confirmed.event.organizerPgId,
+        city: confirmed.event.city,
+        category: confirmed.event.category,
+        utmSource: confirmed.booking.utmSource ?? 'direct',
+        utmCampaign: confirmed.booking.utmCampaign ?? null,
+        bannerSlot: confirmed.booking.bannerSlot ?? null,
+        userPgId: req.user?.id ?? confirmed.booking.userId ?? null,
+        orderRef: confirmed.booking.bookingCode,
+        isDemo: Boolean(confirmed.event.isDemo),
+      }).catch(() => {});
+    }
+
+    res.json({ verified: true, booking: confirmed.booking });
   } catch (err) {
     if (err instanceof BookingHttpError) {
       res.status(err.statusCode).json({ error: err.message });
@@ -850,7 +901,9 @@ router.post('/confirm-test', optionalAuth, async (req: AuthRequest, res, next) =
           include: { tickets: true, payments: true },
         });
         if (!booking) throw new BookingHttpError(404, 'Booking not found');
-        if (booking.status === 'CONFIRMED') return booking;
+        if (booking.status === 'CONFIRMED') {
+          return { booking, event: null as typeof booking extends never ? never : Awaited<ReturnType<typeof tx.event.findUnique>> };
+        }
 
         await tx.$queryRawUnsafe(`SELECT id FROM "Event" WHERE id = $1 FOR UPDATE`, booking.eventMongoId);
         const event = await tx.event.findUnique({ where: { id: booking.eventMongoId } });
@@ -877,13 +930,15 @@ router.post('/confirm-test', optionalAuth, async (req: AuthRequest, res, next) =
             where: { id: latestPay.id },
             data: {
               method: nextMethod,
-              provider: paymentProvider || latestPay.provider,
+              provider: `Simulated Test Mode (${nextMethod})`,
               razorpayPaymentId: `pay_sandbox_${crypto.randomBytes(5).toString('hex')}`,
               utrReference: `UTR${Date.now().toString().slice(-8)}${crypto.randomInt(1000, 9999)}`,
               status: 'CAPTURED',
+              isSimulated: true,
+              isDemo: Boolean(event.isDemo),
               webhookConfirmedAt: new Date(),
               reconciliationStatus: 'MATCHED',
-              reconciliationNotes: 'Sandbox test-mode confirmation',
+              reconciliationNotes: 'TEST / SIMULATED — Non-gateway sandbox confirmation',
             },
           });
         } else {
@@ -896,14 +951,16 @@ router.post('/confirm-test', optionalAuth, async (req: AuthRequest, res, next) =
               razorpayPaymentId: `pay_sandbox_${crypto.randomBytes(5).toString('hex')}`,
               utrReference: `UTR${Date.now().toString().slice(-8)}${crypto.randomInt(1000, 9999)}`,
               method: nextMethod,
-              provider: paymentProvider || 'Razorpay Test Sandbox',
+              provider: `Simulated Test Mode (${nextMethod})`,
               amountInr: booking.totalInr,
               status: 'CAPTURED',
+              isSimulated: true,
+              isDemo: Boolean(event.isDemo),
               attemptNumber: (booking.payments.length || 0) + 1,
               retryOfPaymentId: latestPay?.id || null,
               webhookConfirmedAt: new Date(),
               reconciliationStatus: 'MATCHED',
-              reconciliationNotes: 'Sandbox retry confirmation',
+              reconciliationNotes: 'TEST / SIMULATED — Non-gateway sandbox retry confirmation',
             },
           });
         }
@@ -915,15 +972,32 @@ router.post('/confirm-test', optionalAuth, async (req: AuthRequest, res, next) =
 
         await finalizeConfirmedBookingInTx(tx, { booking: updatedBooking, event, ticketSpecs });
 
-        return tx.booking.findUnique({
-          where: { id: booking.id },
-          include: { tickets: true, payments: true },
-        });
+        return {
+          booking: await tx.booking.findUnique({
+            where: { id: booking.id },
+            include: { tickets: true, payments: true },
+          }),
+          event,
+        };
       },
       { maxWait: 15000, timeout: 60000 }
     );
 
-    res.json({ booking: confirmed });
+    if (confirmed.booking && confirmed.event) {
+      recordFunnelEvent({
+        stage: 'PAYMENT_SUCCEEDED',
+        eventId: confirmed.event.id,
+        organizerPgId: confirmed.event.organizerPgId,
+        city: confirmed.event.city,
+        category: confirmed.event.category,
+        utmSource: confirmed.booking.utmSource ?? 'direct',
+        userPgId: req.user?.id ?? confirmed.booking.userId ?? null,
+        orderRef: confirmed.booking.bookingCode,
+        isDemo: Boolean(confirmed.event.isDemo),
+      }).catch(() => {});
+    }
+
+    res.json({ booking: confirmed.booking });
   } catch (err) {
     if (err instanceof BookingHttpError) {
       res.status(err.statusCode).json({ error: err.message });
@@ -1043,6 +1117,7 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
         const bookingCode = `EG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
         const txnRef = `RZP_${Date.now().toString(36).toUpperCase()}_${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
+        const directSimulated = !isRazorpayConfigured();
         const booking = await tx.booking.create({
           data: {
             bookingCode,
@@ -1059,6 +1134,7 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
                 : 'Main Session'),
             sessionDate: sessionDate || ctx.event.dateDisplay,
             status: 'CONFIRMED',
+            isDemo: Boolean(ctx.event.isDemo),
             subtotalInr: ctx.subtotalInr,
             convenienceFeeInr: ctx.convenienceFeeInr,
             gstInr: ctx.gstInr,
@@ -1082,15 +1158,26 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
               create: {
                 userId: req.user?.id ?? null,
                 txnRef,
-                razorpayOrderId: `order_${crypto.randomBytes(6).toString('hex')}`,
-                razorpayPaymentId: `pay_${crypto.randomBytes(6).toString('hex')}`,
+                razorpayOrderId: directSimulated
+                  ? `order_sandbox_${bookingCode}`
+                  : `order_${crypto.randomBytes(6).toString('hex')}`,
+                razorpayPaymentId: directSimulated
+                  ? `pay_sandbox_${crypto.randomBytes(5).toString('hex')}`
+                  : `pay_${crypto.randomBytes(6).toString('hex')}`,
                 utrReference: `UTR${Date.now().toString().slice(-8)}${crypto.randomInt(1000, 9999)}`,
                 method: (paymentMethod || 'UPI') as 'UPI' | 'CARD' | 'NETBANKING' | 'WALLET',
-                provider: paymentProvider || 'Razorpay UPI',
+                provider: directSimulated
+                  ? `Simulated Test Mode (${paymentMethod || 'UPI'})`
+                  : paymentProvider || 'Razorpay UPI',
                 amountInr: ctx.totalInr,
                 status: 'CAPTURED',
+                isSimulated: directSimulated,
+                isDemo: Boolean(ctx.event.isDemo),
                 webhookConfirmedAt: new Date(),
                 reconciliationStatus: 'MATCHED',
+                reconciliationNotes: directSimulated
+                  ? 'TEST / SIMULATED — Direct sandbox checkout'
+                  : null,
               },
             },
           },
@@ -1128,38 +1215,23 @@ router.post('/', optionalAuth, async (req: AuthRequest, res, next) => {
     const cleanUtmCampaign = utmCampaign ? String(utmCampaign) : null;
     const cleanBannerSlot = bannerSlot ? String(bannerSlot) : null;
 
-    prisma.analyticsEvent
-      .createMany({
-        data: [
-          {
-            stage: 'CHECKOUT_STARTED',
-            eventId: createdResult.event.id,
-            organizerPgId: createdResult.event.organizerPgId,
-            city: createdResult.event.city,
-            category: createdResult.event.category,
-            device,
-            utmSource: cleanUtmSource,
-            utmCampaign: cleanUtmCampaign,
-            bannerSlot: cleanBannerSlot,
-            isReturning,
-            userPgId: req.user?.id ?? null,
-          },
-          {
-            stage: 'PAYMENT_SUCCESSFUL',
-            eventId: createdResult.event.id,
-            organizerPgId: createdResult.event.organizerPgId,
-            city: createdResult.event.city,
-            category: createdResult.event.category,
-            device,
-            utmSource: cleanUtmSource,
-            utmCampaign: cleanUtmCampaign,
-            bannerSlot: cleanBannerSlot,
-            isReturning,
-            userPgId: req.user?.id ?? null,
-          },
-        ],
-      })
-      .catch(() => {});
+    for (const stage of ['CHECKOUT_STARTED', 'PAYMENT_ATTEMPTED', 'PAYMENT_SUCCEEDED'] as const) {
+      recordFunnelEvent({
+        stage,
+        eventId: createdResult.event.id,
+        organizerPgId: createdResult.event.organizerPgId,
+        city: createdResult.event.city,
+        category: createdResult.event.category,
+        device,
+        utmSource: cleanUtmSource,
+        utmCampaign: cleanUtmCampaign,
+        bannerSlot: cleanBannerSlot,
+        isReturning,
+        userPgId: req.user?.id ?? null,
+        orderRef: createdResult.booking.bookingCode,
+        isDemo: Boolean(createdResult.event.isDemo),
+      }).catch(() => {});
+    }
 
     res.status(201).json({ booking: createdResult.booking });
   } catch (err) {

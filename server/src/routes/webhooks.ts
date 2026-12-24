@@ -329,6 +329,48 @@ router.post('/razorpay', async (req, res, next) => {
     const check = verifyRazorpayWebhookSignature(rawBody, sig);
 
     if (check.configured && !check.verified) {
+      const failedEventId =
+        req.header('x-razorpay-event-id') ||
+        `rzp_sigfail_${crypto.createHash('sha256').update(rawBody).update(String(Date.now())).digest('hex').slice(0, 16)}`;
+      const bodyPayload = (req.body || {}) as {
+        event?: string;
+        payload?: { payment?: { entity?: { id?: string; order_id?: string; notes?: { bookingCode?: string } } } };
+      };
+      const payEnt = bodyPayload.payload?.payment?.entity;
+
+      await prisma.webhookEvent
+        .create({
+          data: {
+            provider: 'RAZORPAY',
+            eventId: failedEventId,
+            eventType: String(bodyPayload.event || 'signature.verification_failed'),
+            status: 'FAILED',
+            razorpayPaymentId: payEnt?.id ?? null,
+            razorpayOrderId: payEnt?.order_id ?? null,
+            bookingCode: payEnt?.notes?.bookingCode ?? null,
+            signatureVerified: false,
+            payloadJson: (req.body ?? {}) as object,
+            errorMessage: 'Invalid Razorpay webhook signature (401 rejected)',
+            processedAt: new Date(),
+          },
+        })
+        .catch(() => {});
+
+      await prisma.notification
+        .create({
+          data: {
+            userPgId: 'ALL',
+            roleScope: 'ADMIN',
+            type: 'SYSTEM',
+            priority: 'CRITICAL',
+            title: 'Razorpay Webhook Signature Verification Failed',
+            message: `Rejected unverified webhook event (${String(bodyPayload.event || 'unknown')}). Inspect Reconciliation immediately.`,
+            actionLabel: 'Inspect Webhooks',
+            link: '/admin/payments?tab=reconciliation',
+          },
+        })
+        .catch(() => {});
+
       res.status(401).json({ error: 'Invalid Razorpay webhook signature' });
       return;
     }

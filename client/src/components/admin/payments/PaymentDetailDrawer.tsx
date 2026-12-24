@@ -17,6 +17,8 @@ interface PaymentDetailPayload {
     bankCode: string | null;
     amountInr: number;
     status: 'CAPTURED' | 'PENDING' | 'FAILED' | 'REFUNDED';
+    isSimulated?: boolean;
+    isDemo?: boolean;
     failureCode: string | null;
     failureReason: string | null;
     plainFailureReason: string | null;
@@ -203,6 +205,11 @@ export function PaymentDetailDrawer({
               {data && (
                 <>
                   <StatusPill label={data.payment.status} tone={statusTone(data.payment.status)} />
+                  {(data.payment.isSimulated ||
+                    data.payment.razorpayPaymentId?.startsWith('pay_sandbox_') ||
+                    data.payment.provider.toLowerCase().includes('simulated')) && (
+                    <StatusPill label="TEST / SIMULATED" tone="warning" />
+                  )}
                   <StatusPill
                     label={data.payment.reconciliationStatus}
                     tone={

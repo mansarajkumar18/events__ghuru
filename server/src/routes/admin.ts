@@ -133,6 +133,12 @@ function parseFilters(query: Record<string, unknown>): DashboardQueryFilters {
     city: typeof query.city === 'string' ? query.city : undefined,
     category: typeof query.category === 'string' ? query.category : undefined,
     organizerId: typeof query.organizerId === 'string' ? query.organizerId : undefined,
+    excludeDemo:
+      query.excludeDemo === 'true'
+        ? true
+        : query.excludeDemo === 'false'
+          ? false
+          : undefined,
   };
 }
 
@@ -2699,6 +2705,15 @@ router.patch(
         );
 
       const nextVersion = (before?.version ?? 1) + 1;
+      const existingFlags =
+        before?.featureFlags && typeof before.featureFlags === 'object'
+          ? (before.featureFlags as Record<string, unknown>)
+          : {};
+      const mergedFlags =
+        featureFlags !== undefined && typeof featureFlags === 'object' && featureFlags !== null
+          ? { ...existingFlags, ...(featureFlags as Record<string, unknown>) }
+          : undefined;
+
       const updateFields: Prisma.PlatformConfigUpdateInput = {
         version: nextVersion,
         ...(commissionPercent !== undefined ? { commissionPercent: Number(commissionPercent) } : {}),
@@ -2729,8 +2744,8 @@ router.patch(
         ...(announcementBar !== undefined
           ? { announcementBar: announcementBar as Prisma.InputJsonValue }
           : {}),
-        ...(featureFlags !== undefined
-          ? { featureFlags: featureFlags as Prisma.InputJsonValue }
+        ...(mergedFlags !== undefined
+          ? { featureFlags: mergedFlags as Prisma.InputJsonValue }
           : {}),
         ...(maintenanceMode !== undefined
           ? { maintenanceMode: maintenanceMode as Prisma.InputJsonValue }
@@ -2771,8 +2786,8 @@ router.patch(
           ...(announcementBar !== undefined
             ? { announcementBar: announcementBar as Prisma.InputJsonValue }
             : {}),
-          ...(featureFlags !== undefined
-            ? { featureFlags: featureFlags as Prisma.InputJsonValue }
+          ...(mergedFlags !== undefined
+            ? { featureFlags: mergedFlags as Prisma.InputJsonValue }
             : {}),
           ...(maintenanceMode !== undefined
             ? { maintenanceMode: maintenanceMode as Prisma.InputJsonValue }

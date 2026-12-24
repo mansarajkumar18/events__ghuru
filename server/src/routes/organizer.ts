@@ -4,6 +4,8 @@ import { prisma } from '../config/postgres.js';
 import { authenticate, requireRole, type AuthRequest } from '../middleware/auth.js';
 import { isMaterialEdit, type EventLike } from '../services/eventApprovalService.js';
 import { getOrganizerPayableSummary } from '../services/payoutService.js';
+import { isEventLiveBookable, shouldExcludeDemoData } from '../services/catalogDefinition.js';
+import { recordFunnelEvent } from '../services/funnelService.js';
 import { withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 
 const router = Router();
@@ -308,14 +310,22 @@ router.post('/kyc', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req:
 router.get('/dashboard', authenticate, requireRole('ORGANIZER', 'ADMIN'), async (req: AuthRequest, res, next) => {
   try {
     const isAdmin = req.user!.role === 'ADMIN';
-    const orgFilter = isAdmin ? {} : { organizerPgId: req.user!.id };
+    const now = new Date();
+    const excludeDemo = await shouldExcludeDemoData({ excludeDemoOverride: req.query.excludeDemo });
+    const orgFilter = {
+      ...(isAdmin ? {} : { organizerPgId: req.user!.id }),
+      ...(excludeDemo ? { isDemo: false } : {}),
+    };
     const [rawEvents, orgProfile] = await Promise.all([
       prisma.event.findMany({ where: orgFilter, orderBy: { createdAt: 'desc' } }),
       prisma.organizerProfile.findUnique({
         where: { userId: req.user!.id },
         include: {
           documents: { orderBy: { createdAt: 'asc' } },
-          payouts: { orderBy: { createdAt: 'desc' } },
+          payouts: {
+            where: excludeDemo ? { isDemo: false } : undefined,
+            orderBy: { createdAt: 'desc' },
+          },
           ledgerEntries: { orderBy: { createdAt: 'desc' }, take: 50 },
         },
       }),
@@ -325,12 +335,16 @@ router.get('/dashboard', authenticate, requireRole('ORGANIZER', 'ADMIN'), async 
 
     const [bookings, refunds, payableBreakdown] = await Promise.all([
       prisma.booking.findMany({
-        where: eventIds.length ? { eventMongoId: { in: eventIds } } : { id: '__none__' },
+        where: eventIds.length
+          ? { eventMongoId: { in: eventIds }, ...(excludeDemo ? { isDemo: false } : {}) }
+          : { id: '__none__' },
         include: { tickets: true },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.refund.findMany({
-        where: eventIds.length ? { booking: { eventMongoId: { in: eventIds } } } : { id: '__none__' },
+        where: eventIds.length
+          ? { booking: { eventMongoId: { in: eventIds } }, ...(excludeDemo ? { isDemo: false } : {}) }
+          : { id: '__none__' },
         select: { id: true, status: true, amountInr: true },
       }),
       !isAdmin && orgProfile
@@ -492,7 +506,10 @@ router.get('/dashboard', authenticate, requireRole('ORGANIZER', 'ADMIN'), async 
         ticketsSold,
         totalBookings: confirmedBookings.length,
         checkedInCount,
-        liveEventsCount: events.filter((e) => e.status === 'LIVE').length,
+        liveEventsCount: events.filter((e) => isEventLiveBookable(e, now, excludeDemo)).length,
+        endedLiveCount: events.filter(
+          (e) => e.status === 'LIVE' && !(excludeDemo && (e as { isDemo?: boolean }).isDemo) && !isEventLiveBookable(e, now, excludeDemo)
+        ).length,
         pendingApprovalCount: events.filter((e) => e.status === 'PENDING_APPROVAL').length,
         refundsProcessedInr,
         pendingRefundsCount,
@@ -1212,16 +1229,15 @@ router.post('/scanner/verify', authenticate, requireRole('ORGANIZER', 'ADMIN'), 
       include: { booking: true },
     });
 
-    prisma.analyticsEvent
-      .create({
-        data: {
-          stage: 'CHECKED_IN',
-          eventId: updated.booking.eventMongoId,
-          organizerPgId: updated.booking.organizerPgId ?? null,
-          city: updated.booking.city,
-        },
-      })
-      .catch(() => {});
+    recordFunnelEvent({
+      stage: 'CHECKED_IN',
+      eventId: updated.booking.eventMongoId,
+      organizerPgId: updated.booking.organizerPgId ?? null,
+      city: updated.booking.city,
+      orderRef: updated.ticketCode,
+      userPgId: updated.booking.userId ?? null,
+      isDemo: Boolean(updated.booking.isDemo),
+    }).catch(() => {});
 
     res.json({
       valid: true,

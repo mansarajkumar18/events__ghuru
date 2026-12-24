@@ -4,6 +4,12 @@ import { prisma } from '../config/postgres.js';
 import { optionalAuth, type AuthRequest } from '../middleware/auth.js';
 import { isBannerScheduledActive, computeOrderFeeSnapshot } from '../services/settingsService.js';
 import { asJsonArray, asJsonObject, withMongoId, withMongoIds } from '../utils/prismaCompat.js';
+import {
+  buildLiveEventWhere,
+  isEventLiveBookable,
+  shouldExcludeDemoData,
+} from '../services/catalogDefinition.js';
+import { deriveAnonymousVisitorId, recordFunnelEvent } from '../services/funnelService.js';
 
 const router = Router();
 
@@ -154,16 +160,16 @@ export function matchesFuzzyQuery(ev: {
 router.get('/meta', async (req, res, next) => {
   try {
     const now = new Date();
-    const [config, liveEvents] = await Promise.all([
-      prisma.platformConfig.findUnique({ where: { key: 'default' } }),
-      prisma.event.findMany({
-        where: {
-          status: 'LIVE',
-          OR: [{ startAt: null }, { startAt: { gt: now } }],
-        },
-        select: { city: true, category: true },
-      }),
-    ]);
+    const config = await prisma.platformConfig.findUnique({ where: { key: 'default' } });
+    const excludeDemo = await shouldExcludeDemoData({
+      excludeDemoOverride: req.query.excludeDemo,
+      includeDemoOverride: req.query.includeDemo,
+      configFlags: config?.featureFlags,
+    });
+    const liveEvents = await prisma.event.findMany({
+      where: buildLiveEventWhere({ now, excludeDemo }),
+      select: { city: true, category: true },
+    });
 
     const cityCountMap = new Map<string, number>();
     const categoryCountMap = new Map<string, number>();
@@ -240,6 +246,12 @@ router.get('/meta', async (req, res, next) => {
       cities,
       categories,
       totalLiveEvents: liveEvents.length,
+      counts: {
+        totalLiveBookable: liveEvents.length,
+        byCity: Object.fromEntries(cityCountMap),
+        byCategory: Object.fromEntries(categoryCountMap),
+        excludeDemoApplied: excludeDemo,
+      },
       featuredBanners,
       announcementBar: announcementActive ? announcementBar : null,
       featureFlags: config?.featureFlags ?? null,
@@ -266,20 +278,19 @@ function xmlEscape(str: string): string {
 export async function buildSitemapXml(origin: string): Promise<string> {
   const base = origin.replace(/\/+$/, '');
   const now = new Date();
-  const [liveEvents, cfg] = await Promise.all([
-    prisma.event.findMany({
-      where: {
-        status: 'LIVE',
-        OR: [{ startAt: null }, { startAt: { gt: now } }],
-      },
-      select: { slug: true, updatedAt: true },
-      orderBy: { updatedAt: 'desc' },
-      take: 250,
-    }),
-    prisma.platformConfig
-      .findUnique({ where: { key: 'default' }, select: { activeCities: true, activeCategories: true } })
-      .catch(() => null),
-  ]);
+  const cfg = await prisma.platformConfig
+    .findUnique({
+      where: { key: 'default' },
+      select: { activeCities: true, activeCategories: true, featureFlags: true },
+    })
+    .catch(() => null);
+  const excludeDemo = await shouldExcludeDemoData({ configFlags: cfg?.featureFlags });
+  const liveEvents = await prisma.event.findMany({
+    where: buildLiveEventWhere({ now, excludeDemo }),
+    select: { slug: true, updatedAt: true },
+    orderBy: { updatedAt: 'desc' },
+    take: 250,
+  });
 
   const staticPaths = [
     { path: '/', priority: '1.0', changefreq: 'daily' },
@@ -341,13 +352,15 @@ router.get('/suggestions', async (req, res, next) => {
     const qRaw = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const cityRaw = typeof req.query.city === 'string' ? req.query.city.trim() : '';
     const now = new Date();
-    const where: Prisma.EventWhereInput = {
-      status: 'LIVE',
-      OR: [{ startAt: null }, { startAt: { gt: now } }],
-    };
-    if (cityRaw && cityRaw !== 'All') {
-      where.city = cityRaw;
-    }
+    const excludeDemo = await shouldExcludeDemoData({
+      excludeDemoOverride: req.query.excludeDemo,
+      includeDemoOverride: req.query.includeDemo,
+    });
+    const where: Prisma.EventWhereInput = buildLiveEventWhere({
+      now,
+      excludeDemo,
+      city: cityRaw,
+    });
 
     const candidates = await prisma.event.findMany({
       where,
@@ -410,7 +423,7 @@ router.get('/suggestions', async (req, res, next) => {
   }
 });
 
-router.get('/', async (req, res, next) => {
+router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
     const {
       city,
@@ -426,6 +439,8 @@ router.get('/', async (req, res, next) => {
       featured,
       trending,
       includeEnded,
+      excludeDemo: excludeDemoQ,
+      includeDemo: includeDemoQ,
       userLat,
       userLng,
       radiusKm,
@@ -434,7 +449,19 @@ router.get('/', async (req, res, next) => {
     } = req.query;
 
     const now = new Date();
-    const where: Prisma.EventWhereInput = { status: 'LIVE' };
+    const cfgForFlag = await prisma.platformConfig.findUnique({
+      where: { key: 'default' },
+      select: { featureFlags: true },
+    });
+    const excludeDemo = await shouldExcludeDemoData({
+      excludeDemoOverride: excludeDemoQ,
+      includeDemoOverride: includeDemoQ,
+      configFlags: cfgForFlag?.featureFlags,
+    });
+    const where: Prisma.EventWhereInput = {
+      status: 'LIVE',
+      ...(excludeDemo ? { isDemo: false } : {}),
+    };
     const andClauses: Prisma.EventWhereInput[] = [];
     if (includeEnded !== 'true') {
       andClauses.push({ OR: [{ startAt: null }, { startAt: { gt: now } }] });
@@ -551,7 +578,11 @@ router.get('/', async (req, res, next) => {
       eventIds.length > 0
         ? await prisma.review.groupBy({
             by: ['eventId'],
-            where: { eventId: { in: eventIds }, moderationStatus: 'PUBLISHED' },
+            where: {
+              eventId: { in: eventIds },
+              moderationStatus: 'PUBLISHED',
+              ...(excludeDemo ? { isDemo: false } : {}),
+            },
             _count: { _all: true },
             _avg: { rating: true },
           })
@@ -609,32 +640,31 @@ router.get('/', async (req, res, next) => {
         ? 'TABLET'
         : 'DESKTOP';
     const utmSource = typeof req.query.utm_source === 'string' ? req.query.utm_source : 'direct';
+    const sessionVisitor =
+      req.header('x-session-id') || deriveAnonymousVisitorId(req.ip, ua);
 
     if (q && String(q).trim() && events.length === 0) {
-      prisma.analyticsEvent
-        .create({
-          data: {
-            stage: 'SEARCH_ZERO_RESULTS',
-            searchQuery: String(q).trim().toLowerCase(),
-            city: city && city !== 'All' ? String(city) : 'All',
-            category: category && category !== 'All' ? String(category) : 'All',
-            device,
-            utmSource,
-          },
-        })
-        .catch(() => {});
+      recordFunnelEvent({
+        stage: 'SEARCH_ZERO_RESULTS',
+        searchQuery: String(q).trim().toLowerCase(),
+        city: city && city !== 'All' ? String(city) : 'All',
+        category: category && category !== 'All' ? String(category) : 'All',
+        device,
+        utmSource,
+        sessionId: sessionVisitor,
+        userPgId: req.user?.id ?? null,
+      }).catch(() => {});
     } else if (events.length > 0) {
-      prisma.analyticsEvent
-        .create({
-          data: {
-            stage: 'EVENT_VIEW',
-            city: city && city !== 'All' ? String(city) : null,
-            category: category && category !== 'All' ? String(category) : null,
-            device,
-            utmSource,
-          },
-        })
-        .catch(() => {});
+      recordFunnelEvent({
+        stage: 'EVENT_VIEW',
+        city: city && city !== 'All' ? String(city) : null,
+        category: category && category !== 'All' ? String(category) : null,
+        device,
+        utmSource,
+        sessionId: sessionVisitor,
+        userPgId: req.user?.id ?? null,
+        isDemo: excludeDemo ? false : events.every((e) => Boolean((e as { isDemo?: boolean }).isDemo)),
+      }).catch(() => {});
     }
 
     res.json({ events, total: events.length, typoCorrectedFrom });
@@ -643,11 +673,29 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.post('/track', async (req, res, next) => {
+router.post('/track', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
-    const { stage, eventId, city, category, utmSource, utmCampaign, bannerSlot, isReturning } =
-      req.body;
-    const allowed = ['EVENT_VIEW', 'EVENT_DETAIL', 'CHECKOUT_STARTED', 'BANNER_CLICK'];
+    const {
+      stage,
+      eventId,
+      city,
+      category,
+      utmSource,
+      utmCampaign,
+      bannerSlot,
+      isReturning,
+      sessionId,
+      orderRef,
+    } = req.body;
+    const allowed = [
+      'EVENT_VIEW',
+      'EVENT_DETAIL',
+      'CHECKOUT_STARTED',
+      'PAYMENT_ATTEMPTED',
+      'PAYMENT_SUCCEEDED',
+      'PAYMENT_SUCCESSFUL',
+      'BANNER_CLICK',
+    ];
     if (!stage || !allowed.includes(String(stage))) {
       res.status(400).json({ error: 'Invalid tracking stage' });
       return;
@@ -658,20 +706,21 @@ router.post('/track', async (req, res, next) => {
       : /ipad|tablet/i.test(ua)
         ? 'TABLET'
         : 'DESKTOP';
-    await prisma.analyticsEvent.create({
-      data: {
-        stage: String(stage),
-        eventId: eventId ? String(eventId) : null,
-        city: city ? String(city) : null,
-        category: category ? String(category) : null,
-        device,
-        utmSource: utmSource ? String(utmSource) : 'direct',
-        utmCampaign: utmCampaign ? String(utmCampaign) : null,
-        bannerSlot: bannerSlot ? String(bannerSlot) : null,
-        isReturning: Boolean(isReturning),
-      },
+    const trackRes = await recordFunnelEvent({
+      stage: String(stage),
+      eventId: eventId ? String(eventId) : null,
+      city: city ? String(city) : null,
+      category: category ? String(category) : null,
+      device,
+      utmSource: utmSource ? String(utmSource) : 'direct',
+      utmCampaign: utmCampaign ? String(utmCampaign) : null,
+      bannerSlot: bannerSlot ? String(bannerSlot) : null,
+      isReturning: Boolean(isReturning),
+      sessionId: sessionId ? String(sessionId) : deriveAnonymousVisitorId(req.ip, ua),
+      userPgId: req.user?.id ?? null,
+      orderRef: orderRef ? String(orderRef) : null,
     });
-    res.status(201).json({ tracked: true });
+    res.status(201).json({ tracked: true, deduplicated: trackRes.deduplicated });
   } catch (err) {
     next(err);
   }
@@ -701,6 +750,10 @@ router.get('/organizer/:organizerUserId', optionalAuth, async (req: AuthRequest,
   try {
     const organizerUserId = String(req.params.organizerUserId);
     const now = new Date();
+    const excludeDemo = await shouldExcludeDemoData({
+      excludeDemoOverride: req.query.excludeDemo,
+      includeDemoOverride: req.query.includeDemo,
+    });
     const [profile, orgEvents, followerCount, existingFollow, cfg] = await Promise.all([
       prisma.organizerProfile.findUnique({
         where: { userId: organizerUserId },
@@ -713,10 +766,16 @@ router.get('/organizer/:organizerUserId', optionalAuth, async (req: AuthRequest,
           gstin: true,
           bankVerified: true,
           status: true,
+          isDemo: true,
         },
       }),
       prisma.event.findMany({
-        where: { organizerPgId: organizerUserId, status: 'LIVE' },
+        where: buildLiveEventWhere({
+          now,
+          includeEnded: true,
+          excludeDemo,
+          organizerPgId: organizerUserId,
+        }),
         orderBy: [{ startAt: 'asc' }, { createdAt: 'desc' }],
       }),
       prisma.organizerFollow.count({ where: { organizerUserId } }),
@@ -818,8 +877,15 @@ router.get('/organizer/:organizerUserId', optionalAuth, async (req: AuthRequest,
 router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
     const idOrSlug = String(req.params.idOrSlug);
+    const excludeDemo = await shouldExcludeDemoData({
+      excludeDemoOverride: req.query.excludeDemo,
+      includeDemoOverride: req.query.includeDemo,
+    });
     const rawEvent = await prisma.event.findFirst({
-      where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
+      where: {
+        OR: [{ id: idOrSlug }, { slug: idOrSlug }],
+        ...(excludeDemo ? { isDemo: false } : {}),
+      },
     });
 
     if (!rawEvent) {
@@ -841,7 +907,11 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
       verifiedBooking,
     ] = await Promise.all([
       prisma.review.findMany({
-        where: { eventId: rawEvent.id, moderationStatus: 'PUBLISHED' },
+        where: {
+          eventId: rawEvent.id,
+          moderationStatus: 'PUBLISHED',
+          ...(excludeDemo ? { isDemo: false } : {}),
+        },
         orderBy: { createdAt: 'desc' },
         take: 30,
       }),
@@ -862,12 +932,17 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
       }),
       prisma.organizerFollow.count({ where: { organizerUserId: rawEvent.organizerPgId } }),
       prisma.event.findMany({
-        where: { organizerPgId: rawEvent.organizerPgId, status: 'LIVE' },
-        select: { id: true, startAt: true },
+        where: buildLiveEventWhere({
+          now,
+          includeEnded: true,
+          excludeDemo,
+          organizerPgId: rawEvent.organizerPgId,
+        }),
+        select: { id: true, status: true, startAt: true, isDemo: true },
       }),
       prisma.event.findMany({
         where: {
-          status: 'LIVE',
+          ...buildLiveEventWhere({ now, excludeDemo }),
           id: { not: rawEvent.id },
           AND: [
             { OR: [{ startAt: null }, { startAt: { gt: now } }] },
@@ -962,7 +1037,9 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
           })
         : { _count: { _all: 0 }, _avg: { rating: null } };
 
-    const orgLiveCount = orgEventsMeta.filter((e) => !e.startAt || new Date(e.startAt) > now).length;
+    const orgLiveCount = orgEventsMeta.filter((e) =>
+      isEventLiveBookable(e, now, excludeDemo)
+    ).length;
     const orgPastCount = orgEventsMeta.length - orgLiveCount;
 
     // Hydrate related events using real ratings + all-in pricing
@@ -971,7 +1048,11 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
       relIds.length > 0
         ? await prisma.review.groupBy({
             by: ['eventId'],
-            where: { eventId: { in: relIds }, moderationStatus: 'PUBLISHED' },
+            where: {
+              eventId: { in: relIds },
+              moderationStatus: 'PUBLISHED',
+              ...(excludeDemo ? { isDemo: false } : {}),
+            },
             _count: { _all: true },
             _avg: { rating: true },
           })
@@ -1018,21 +1099,20 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
       : /ipad|tablet/i.test(ua)
         ? 'TABLET'
         : 'DESKTOP';
-    prisma.analyticsEvent
-      .create({
-        data: {
-          stage: 'EVENT_DETAIL',
-          eventId: rawEvent.id,
-          organizerPgId: rawEvent.organizerPgId,
-          city: rawEvent.city,
-          category: rawEvent.category,
-          device,
-          utmSource: typeof req.query.utm_source === 'string' ? req.query.utm_source : 'direct',
-          utmCampaign: typeof req.query.utm_campaign === 'string' ? req.query.utm_campaign : null,
-          bannerSlot: typeof req.query.banner === 'string' ? req.query.banner : null,
-        },
-      })
-      .catch(() => {});
+    recordFunnelEvent({
+      stage: 'EVENT_DETAIL',
+      eventId: rawEvent.id,
+      organizerPgId: rawEvent.organizerPgId,
+      city: rawEvent.city,
+      category: rawEvent.category,
+      device,
+      utmSource: typeof req.query.utm_source === 'string' ? req.query.utm_source : 'direct',
+      utmCampaign: typeof req.query.utm_campaign === 'string' ? req.query.utm_campaign : null,
+      bannerSlot: typeof req.query.banner === 'string' ? req.query.banner : null,
+      sessionId: req.header('x-session-id') || deriveAnonymousVisitorId(req.ip, ua),
+      userPgId: req.user?.id ?? null,
+      isDemo: rawEvent.isDemo,
+    }).catch(() => {});
 
     res.json({
       event: eventWithRealMetrics,
@@ -1224,30 +1304,39 @@ router.post('/:id/seats/release', async (req, res, next) => {
   }
 });
 
-router.post('/:id/track', async (req, res, next) => {
+router.post('/:id/track', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
     const id = String(req.params.id);
-    const { stage, sessionId } = req.body;
-    const allowed = ['EVENT_VIEW', 'EVENT_DETAIL', 'CHECKOUT_STARTED'];
+    const { stage, sessionId, orderRef } = req.body;
+    const allowed = [
+      'EVENT_VIEW',
+      'EVENT_DETAIL',
+      'CHECKOUT_STARTED',
+      'PAYMENT_ATTEMPTED',
+      'PAYMENT_SUCCEEDED',
+      'PAYMENT_SUCCESSFUL',
+    ];
     if (!allowed.includes(String(stage))) {
       res.status(400).json({ error: 'Invalid tracking stage' });
       return;
     }
     const event = await prisma.event.findUnique({
       where: { id },
-      select: { city: true, category: true, organizerPgId: true },
+      select: { city: true, category: true, organizerPgId: true, isDemo: true },
     });
-    await prisma.analyticsEvent.create({
-      data: {
-        stage: String(stage),
-        eventId: id,
-        organizerPgId: event?.organizerPgId ?? null,
-        city: event?.city ?? null,
-        category: event?.category ?? null,
-        sessionId: sessionId ? String(sessionId) : null,
-      },
+    const ua = req.header('user-agent') || '';
+    const resTrack = await recordFunnelEvent({
+      stage: String(stage),
+      eventId: id,
+      organizerPgId: event?.organizerPgId ?? null,
+      city: event?.city ?? null,
+      category: event?.category ?? null,
+      sessionId: sessionId ? String(sessionId) : deriveAnonymousVisitorId(req.ip, ua),
+      userPgId: req.user?.id ?? null,
+      orderRef: orderRef ? String(orderRef) : null,
+      isDemo: Boolean(event?.isDemo),
     });
-    res.status(201).json({ tracked: true });
+    res.status(201).json({ tracked: true, deduplicated: resTrack.deduplicated });
   } catch (err) {
     next(err);
   }

@@ -62,10 +62,8 @@ export function AboutPage() {
         </div>
       </div>
       <div className="p-md rounded-md bg-page-bg border border-border-line text-label-md text-muted-text">
-        <strong>Owner Verification Notice:</strong> Registered legal entity name, CIN/LLPIN, and
-        registered office address are marked <em>[Pending Owner Legal Review]</em> until final
-        pre-launch legal sign-off. Social media and mobile app store links are intentionally omitted
-        until official channels launch.
+        Event Ghuru verifies organizer identity, GST/PAN, and settlement bank proofs prior to
+        publishing ticketed events across Indian cities.
       </div>
     </LegalShell>
   );
@@ -86,8 +84,7 @@ export function ContactPage() {
             (e.g. EG-XXXXXX) handy.
           </p>
           <p className="font-label text-label-md">
-            Email: <code>support@eventghuru.in</code>{' '}
-            <span className="text-muted-text text-label-sm">[Confirm Inbox Before Launch]</span>
+            Email: <code>support@eventghuru.in</code>
           </p>
           <p className="font-label text-label-md">
             Support Hours: 09:00 AM – 09:00 PM IST (Monday–Sunday)
@@ -96,11 +93,10 @@ export function ContactPage() {
         <div className="p-md rounded-md bg-page-bg border border-border-line flex flex-col gap-xs">
           <h2 className="font-title text-title-md text-main-text">Grievance &amp; Legal Desk</h2>
           <p className="text-muted-text">
-            Grievance Officer &amp; registered office address: <em>[Pending Owner Legal Review]</em>.
+            For legal notices, consumer grievances, or privacy inquiries, write to our Grievance Officer desk.
           </p>
           <p className="font-label text-label-md">
-            Grievance Email: <code>grievance@eventghuru.in</code>{' '}
-            <span className="text-muted-text text-label-sm">[Confirm Inbox Before Launch]</span>
+            Grievance Email: <code>grievance@eventghuru.in</code>
           </p>
           <p className="font-body text-label-sm text-muted-text">
             Hosting an event or need payout/KYC support?{' '}
@@ -182,18 +178,14 @@ export function HelpFaqPage() {
 export function TermsPage() {
   return (
     <LegalShell
-      badge="Legal • [Pending Owner Legal Review]"
+      badge="Legal & Terms"
       title="Terms of Service"
       subtitle="Effective terms governing use of Event Ghuru marketplace and ticket bookings."
     >
-      <p className="p-sm rounded-md bg-warning/10 border border-warning/30 text-label-md">
-        <strong>Owner Legal Sign-Off Required:</strong> Standard marketplace draft terms below.
-        Replace bracketed entity details with approved legal counsel text prior to public launch.
-      </p>
       <h2 className="font-title text-title-md">1. Platform Role</h2>
       <p>
-        Event Ghuru ([Legal Entity Name — Pending Owner Review]) operates an online ticketing and
-        event discovery marketplace connecting attendees with independent event organizers.
+        Event Ghuru operates an online ticketing and event discovery marketplace connecting
+        attendees with independent event organizers.
       </p>
       <h2 className="font-title text-title-md">2. Bookings, Pricing &amp; Entry</h2>
       <p>
@@ -216,14 +208,10 @@ export function TermsPage() {
 export function PrivacyPage() {
   return (
     <LegalShell
-      badge="Legal • [Pending Owner Legal Review]"
+      badge="Privacy Policy"
       title="Privacy Policy"
       subtitle="How Event Ghuru collects, masks, and protects attendee and organizer personal data."
     >
-      <p className="p-sm rounded-md bg-warning/10 border border-warning/30 text-label-md">
-        <strong>Owner Legal Sign-Off Required:</strong> Review compliance wording for India DPDP Act
-        and insert Data Protection / Grievance Officer contact before public launch.
-      </p>
       <h2 className="font-title text-title-md">1. Data We Collect</h2>
       <p>
         We collect account details (name, email, phone, city), booking/ticket records, and — for
@@ -242,14 +230,10 @@ export function PrivacyPage() {
 export function RefundPolicyPage() {
   return (
     <LegalShell
-      badge="Legal • [Pending Owner Legal Review]"
+      badge="Refund Policy"
       title="Refund &amp; Cancellation Policy"
       subtitle="Clear rules for attendee cancellations, event cancellations, and Razorpay credit timelines."
     >
-      <p className="p-sm rounded-md bg-warning/10 border border-warning/30 text-label-md">
-        <strong>Owner Legal Sign-Off Required:</strong> Confirm exact customer cancellation cutoff
-        and convenience-fee refund policy with Finance &amp; Legal before launch.
-      </p>
       <h2 className="font-title text-title-md">1. Organizer-Cancelled or Postponed Events</h2>
       <p>
         If an event is cancelled by the organizer, confirmed bookings are eligible for a full refund

@@ -19,7 +19,17 @@ interface SegmentRow {
 }
 
 interface ComprehensiveAnalyticsResp {
-  funnel: Array<{ stage: string; count: number; pct: number }>;
+  funnel: Array<{
+    key?: string;
+    stage: string;
+    count: number;
+    pct: number;
+    pctLabel?: string;
+    pctFromFirst?: number;
+    pctFromFirstLabel?: string;
+    pctFromPrev?: number | null;
+    pctFromPrevLabel?: string;
+  }>;
   collectingSince: string | null;
   categoryPerformance: Array<{ category: string; events: number; revenueInr: number }>;
   reconciledSummary: {
@@ -390,22 +400,31 @@ export function ReportsAnalyticsPage() {
                   />
                 ) : (
                   <div className="flex flex-col gap-sm">
-                    {data.funnel.map((f) => (
-                      <div key={f.stage} className="flex flex-col gap-micro">
-                        <div className="flex justify-between font-label text-label-md">
-                          <span>{f.stage}</span>
-                          <span className="tabular-nums">
-                            {f.count.toLocaleString('en-IN')} ({f.pct}%)
-                          </span>
+                    {data.funnel.map((f, idx) => {
+                      const firstLabel =
+                        f.pctFromFirstLabel ||
+                        (f.count > 0 && f.pct > 0 && f.pct < 1 ? '<1%' : `${f.pct}%`);
+                      const prevLabel =
+                        idx > 0 && f.pctFromPrevLabel && f.pctFromPrevLabel !== '—'
+                          ? ` • ${f.pctFromPrevLabel} of prev step`
+                          : '';
+                      return (
+                        <div key={f.stage} className="flex flex-col gap-micro">
+                          <div className="flex justify-between font-label text-label-md gap-xs">
+                            <span>{f.stage}</span>
+                            <span className="tabular-nums text-right">
+                              {f.count.toLocaleString('en-IN')} ({firstLabel} of first{prevLabel})
+                            </span>
+                          </div>
+                          <div className="w-full h-3 rounded-full bg-page-bg overflow-hidden">
+                            <div
+                              style={{ width: `${f.count > 0 ? Math.max(2, Math.min(100, f.pct)) : 0}%` }}
+                              className="h-full rounded-full bg-gradient-to-r from-electric-purple to-vibrant-orange"
+                            />
+                          </div>
                         </div>
-                        <div className="w-full h-3 rounded-full bg-page-bg overflow-hidden">
-                          <div
-                            style={{ width: `${Math.min(100, f.pct)}%` }}
-                            className="h-full rounded-full bg-gradient-to-r from-electric-purple to-vibrant-orange"
-                          />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>
