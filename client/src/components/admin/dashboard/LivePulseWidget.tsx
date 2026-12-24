@@ -39,12 +39,13 @@ export function LivePulseWidget({
   onRetry: () => void;
 }) {
   return (
-    <section className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col gap-md shadow-[0_8px_30px_rgba(11,16,38,0.06)]">
+    <section className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col gap-md shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <div className="flex items-center gap-xs">
           <span
+            aria-hidden="true"
             className={`w-2.5 h-2.5 rounded-full ${
-              error || stale ? 'bg-warning' : paused ? 'bg-muted-text' : 'bg-success animate-pulse'
+              error || stale ? 'bg-warning' : paused ? 'bg-muted-text' : 'bg-success eg-pulse-dot'
             }`}
           />
           <div>

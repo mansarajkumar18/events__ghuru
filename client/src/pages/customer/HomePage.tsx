@@ -143,9 +143,20 @@ export function HomePage() {
 
   return (
     <div>
-      {/* BALANCED HERO + FEATURED VISUAL CAROUSEL */}
-      <section className="relative bg-gradient-to-br from-deep-navy via-navy-surface to-electric-purple/90 text-card-surface overflow-hidden">
-        <div className="relative z-10 max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-center">
+      {/* HOME HERO SHELL — Navy gradient + atmospheric poster backdrop, single shadow scale, tabular counts */}
+      <section className="relative bg-gradient-to-br from-deep-navy via-navy-surface to-deep-navy text-card-surface overflow-hidden">
+        {activeSlide?.coverImage && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-cover bg-center opacity-15 blur-2xl scale-110 pointer-events-none"
+            style={{ backgroundImage: `url(${activeSlide.coverImage})` }}
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-deep-navy/95 via-navy-surface/85 to-purple-deep/45 pointer-events-none"
+        />
+        <div className="relative z-10 max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-2xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-center">
           {/* Left Hero Search & Mood Discovery */}
           <div className="lg:col-span-7 flex flex-col gap-md">
             <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-card-surface/10 text-purple-light font-label text-label-sm uppercase w-fit min-h-[28px]">
@@ -174,7 +185,7 @@ export function HomePage() {
             {/* WHITE SEARCH CARD — zero-truncation 2-row compact bar */}
             <form
               onSubmit={handleHeroSearch}
-              className="bg-card-surface text-main-text rounded-lg p-sm shadow-[0_8px_30px_rgba(11,16,38,0.24)] flex flex-col gap-xs"
+              className="bg-card-surface text-main-text rounded-lg p-sm shadow-lg flex flex-col gap-xs"
             >
               <div className="flex items-center gap-xs px-xs h-[46px] border-b border-border-line min-w-0">
                 <span className="material-symbols-outlined text-[20px] text-muted-text shrink-0" aria-hidden="true">
@@ -268,6 +279,7 @@ export function HomePage() {
                     alt={activeSlide.title}
                     category={activeSlide.category}
                     eager
+                    imgClassName="eg-hero-zoom"
                     sizes="(min-width: 1024px) 42vw, 100vw"
                   />
                   <div className="absolute top-sm left-sm flex items-center gap-xs">
@@ -482,7 +494,7 @@ export function HomePage() {
                   <Link
                     key={cat.name}
                     to={`/explore?category=${encodeURIComponent(cat.name)}&city=${encodeURIComponent(city)}`}
-                    className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-xs hover:border-electric-purple/40 hover:-translate-y-0.5 transition-all shadow-[0_8px_30px_rgba(11,16,38,0.04)]"
+                    className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-xs hover:border-electric-purple/40 hover:-translate-y-0.5 transition-all shadow-md"
                   >
                     <div className="flex items-center justify-between gap-xs">
                       <span className="w-10 h-10 rounded-md bg-purple-light text-electric-purple inline-flex items-center justify-center">

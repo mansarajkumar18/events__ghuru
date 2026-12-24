@@ -293,7 +293,7 @@ export function EventApprovalQueuePage() {
           {data.events.map((ev) => (
             <article
               key={ev._id}
-              className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col lg:flex-row lg:items-center justify-between gap-md shadow-[0_8px_30px_rgba(11,16,38,0.04)]"
+              className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col lg:flex-row lg:items-center justify-between gap-md shadow-sm"
             >
               <div className="flex items-start gap-md min-w-0">
                 <input

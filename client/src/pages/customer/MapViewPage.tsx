@@ -456,7 +456,7 @@ export function MapViewPage() {
 
           {/* Real Leaflet OpenStreetMap */}
           <div className="lg:col-span-7 flex flex-col gap-sm order-1 lg:order-2">
-            <div className="relative z-0 rounded-lg overflow-hidden border border-border-line bg-card-surface shadow-[0_8px_30px_rgba(11,16,38,0.08)]">
+            <div className="relative z-0 rounded-lg overflow-hidden border border-border-line bg-card-surface shadow-md">
               <div ref={mapContainerRef} className="w-full h-[380px] md:h-[470px]" />
               <div className="px-sm py-xs bg-card-surface border-t border-border-line flex flex-wrap items-center justify-between gap-xs">
                 <span className="font-label text-label-sm text-muted-text">

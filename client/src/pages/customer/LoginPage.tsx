@@ -92,7 +92,7 @@ export function LoginPage() {
             <p className="font-label text-purple-light uppercase text-label-sm">
               Testing Phase Demo Accounts
             </p>
-            <span className="px-xs py-0.5 rounded bg-electric-purple/25 text-purple-light font-label text-[11px]">
+            <span className="px-xs py-0.5 rounded bg-electric-purple/25 text-purple-light font-label text-label-sm">
               Temporary QA
             </span>
           </div>

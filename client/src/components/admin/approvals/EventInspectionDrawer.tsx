@@ -485,11 +485,11 @@ export function EventInspectionDrawer({
                       >
                         <span className="font-label text-label-md text-main-text">{d.label}</span>
                         <div className="text-label-md text-error bg-error/10 p-xs rounded break-words">
-                          <span className="font-label text-[11px] uppercase block">Before</span>
+                          <span className="font-label text-label-sm uppercase block">Before</span>
                           {d.before}
                         </div>
                         <div className="text-label-md text-success bg-success/10 p-xs rounded break-words">
-                          <span className="font-label text-[11px] uppercase block">After</span>
+                          <span className="font-label text-label-sm uppercase block">After</span>
                           {d.after}
                         </div>
                       </div>

@@ -62,6 +62,7 @@ const ReportsBuilderPage = lazy(() => import('./pages/admin/ReportsBuilderPage')
 const PlatformSettingsPage = lazy(() => import('./pages/admin/PlatformSettingsPage').then((m) => ({ default: m.PlatformSettingsPage })));
 const AdminSecurityAuditPage = lazy(() => import('./pages/admin/AdminSecurityAuditPage').then((m) => ({ default: m.AdminSecurityAuditPage })));
 const PayoutsMonitoringPage = lazy(() => import('./pages/admin/PayoutsMonitoringPage').then((m) => ({ default: m.PayoutsMonitoringPage })));
+const DesignSystemGalleryPage = lazy(() => import('./pages/internal/DesignSystemGalleryPage').then((m) => ({ default: m.DesignSystemGalleryPage })));
 
 function RouteLoadingFallback() {
   return (
@@ -139,6 +140,9 @@ export default function App() {
                 <Route path="/admin/reports" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><ReportsBuilderPage /></RequireRole>} />
                 <Route path="/admin/settings" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><PlatformSettingsPage /></RequireRole>} />
                 <Route path="/admin/security" element={<RequireRole roles={['ADMIN']} loginPath="/admin/login"><AdminSecurityAuditPage /></RequireRole>} />
+
+                {/* Internal Phase 2 Design System & Token Gallery */}
+                <Route path="/design-system" element={<DesignSystemGalleryPage />} />
 
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

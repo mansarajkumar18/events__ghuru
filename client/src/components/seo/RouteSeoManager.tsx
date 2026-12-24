@@ -84,6 +84,7 @@ export function RouteSeoManager() {
     const isPrivate =
       pathname.startsWith('/admin') ||
       pathname.startsWith('/organizer') ||
+      pathname === '/design-system' ||
       ['/my-bookings', '/wishlist', '/profile', '/notifications', '/cart', '/checkout', '/payment', '/login', '/register'].includes(pathname) ||
       pathname.startsWith('/ticket/') ||
       pathname.startsWith('/booking-confirmed/');

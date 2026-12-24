@@ -908,7 +908,7 @@ export function EventDetailsPage() {
         {/* Right Sticky Summary */}
         <aside className="lg:col-span-4 lg:sticky lg:top-24 flex flex-col gap-md">
           {/* Ticket Tiers & All-In Fee Breakup */}
-          <div className="bg-card-surface border border-border-line rounded-lg p-lg shadow-[0_8px_30px_rgba(11,16,38,0.06)] flex flex-col gap-md">
+          <div className="bg-card-surface border border-border-line rounded-lg p-lg shadow-md flex flex-col gap-md">
             <div className="flex items-center justify-between gap-xs">
               <span className="font-label text-label-sm uppercase text-muted-text">
                 Ticket Tiers &amp; Pricing
@@ -981,7 +981,7 @@ export function EventDetailsPage() {
                         {tier.perks.map((perk) => (
                           <span
                             key={perk}
-                            className="px-xs py-0.5 rounded bg-card-surface border border-border-line font-label text-[11px] text-main-text"
+                            className="px-xs py-0.5 rounded bg-card-surface border border-border-line font-label text-label-sm text-main-text"
                           >
                             {perk}
                           </span>
@@ -1066,19 +1066,19 @@ export function EventDetailsPage() {
                   <p className="font-price text-label-lg text-main-text">
                     {organizer.liveEventCount}
                   </p>
-                  <p className="font-label text-[11px] text-muted-text">Upcoming</p>
+                  <p className="font-label text-label-sm text-muted-text">Upcoming</p>
                 </div>
                 <div>
                   <p className="font-price text-label-lg text-main-text">
                     {organizer.followerCount}
                   </p>
-                  <p className="font-label text-[11px] text-muted-text">Followers</p>
+                  <p className="font-label text-label-sm text-muted-text">Followers</p>
                 </div>
                 <div>
                   <p className="font-price text-label-lg text-main-text">
                     {organizer.ratingCount > 0 ? `${organizer.ratingAvg.toFixed(1)} ★` : '—'}
                   </p>
-                  <p className="font-label text-[11px] text-muted-text">Rating</p>
+                  <p className="font-label text-label-sm text-muted-text">Rating</p>
                 </div>
               </div>
             )}
@@ -1142,7 +1142,7 @@ export function EventDetailsPage() {
 
       {/* Mobile Sticky Bottom Book CTA — clears CustomerLayout 57px bottom nav cleanly */}
       {!isEnded && (
-        <div className="lg:hidden fixed bottom-[57px] inset-x-0 z-30 bg-card-surface/95 backdrop-blur border-t border-border-line px-sm py-xs shadow-[0_-4px_20px_rgba(11,16,38,0.12)] flex items-center justify-between gap-sm">
+        <div className="lg:hidden fixed bottom-[57px] inset-x-0 z-30 bg-card-surface/95 backdrop-blur border-t border-border-line px-sm py-xs shadow-lg flex items-center justify-between gap-sm">
           <div className="min-w-0">
             <p className="font-price text-title-md text-main-text tabular-nums leading-tight">
               {isSoldOut
@@ -1151,7 +1151,7 @@ export function EventDetailsPage() {
                   ? 'Free Entry'
                   : `From ${formatInr(startingAllIn)}`}
             </p>
-            <p className="font-label text-[11px] text-muted-text truncate tabular-nums">
+            <p className="font-label text-label-sm text-muted-text truncate tabular-nums">
               {isSoldOut
                 ? 'Join waitlist alerts'
                 : startingAllIn > 0

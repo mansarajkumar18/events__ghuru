@@ -8,22 +8,49 @@ export function formatInrRaw(amount: number): string {
   return amount < 0 ? `-₹${abs}` : `₹${abs}`;
 }
 
-export function formatDateTime(iso?: string | Date | null): string {
+/**
+ * Canonical IST date format per Design System: "Sat, 09 Jan 2027"
+ */
+export function formatDateIst(iso?: string | Date | null): string {
   if (!iso) return '—';
   const d = typeof iso === 'string' ? new Date(iso) : iso;
-  return d.toLocaleString('en-IN', {
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-IN', {
     timeZone: 'Asia/Kolkata',
+    weekday: 'short',
     day: '2-digit',
     month: 'short',
     year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
   });
+}
+
+/**
+ * Canonical IST date-time format per Design System: "Sat, 09 Jan 2027 • 6:00 PM IST"
+ */
+export function formatDateTimeIst(iso?: string | Date | null): string {
+  if (!iso) return '—';
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  if (Number.isNaN(d.getTime())) return '—';
+  const datePart = formatDateIst(d);
+  const timePart = d
+    .toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+    .toUpperCase();
+  return `${datePart} • ${timePart} IST`;
+}
+
+export function formatDateTime(iso?: string | Date | null): string {
+  return formatDateTimeIst(iso);
 }
 
 export function formatTimeIst(iso?: string | Date | null): string {
   if (!iso) return '—';
   const d = typeof iso === 'string' ? new Date(iso) : iso;
+  if (Number.isNaN(d.getTime())) return '—';
   return (
     d.toLocaleTimeString('en-IN', {
       timeZone: 'Asia/Kolkata',
@@ -33,4 +60,8 @@ export function formatTimeIst(iso?: string | Date | null): string {
       second: '2-digit',
     }) + ' IST'
   );
+}
+
+export function formatCompactNumber(val: number): string {
+  return Math.round(val).toLocaleString('en-IN');
 }

@@ -106,7 +106,7 @@ export function DashboardControls({
       </div>
 
       {/* Global Filter Bar (Persisted in URL) */}
-      <div className="bg-card-surface border border-border-line rounded-lg p-sm md:p-md flex flex-col gap-sm shadow-[0_8px_30px_rgba(11,16,38,0.04)]">
+      <div className="bg-card-surface border border-border-line rounded-lg p-sm md:p-md flex flex-col gap-sm shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-xs">
           <div className="flex flex-wrap gap-micro">
             {PRESETS.map((p) => (

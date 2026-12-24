@@ -1,34 +1,30 @@
+@import './styles/tokens.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --eg-navy: #0b1026;
-  --eg-navy-surface: #141a3a;
-  --eg-purple: #7c3aed;
-  --eg-purple-light: #f1eafe;
-  --eg-orange: #ff6b1a; /* Reserved strictly for Book / Pay conversion CTAs */
-  --eg-bg: #f7f7fb;
-  --eg-surface: #ffffff;
-  --eg-ink: #12142b;
-  --eg-muted: #525d73;
-  --eg-border: #e6e8f0;
-  --eg-shadow-card: 0 8px 30px rgba(11, 16, 38, 0.06);
-  --eg-shadow-elevated: 0 14px 36px rgba(11, 16, 38, 0.14);
-}
-
 @layer base {
+  html {
+    font-size: 16px;
+    background-color: var(--eg-bg);
+    color: var(--eg-text-primary);
+  }
+
   body {
     background-color: var(--eg-bg);
-    color: var(--eg-ink);
-    font-family: 'Inter', sans-serif;
+    color: var(--eg-text-primary);
+    font-family: var(--eg-font-ui);
+    font-size: 15px;
+    line-height: 1.5;
   }
 
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
   select:focus-visible,
-  textarea:focus-visible {
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
     outline: 2px solid var(--eg-purple);
     outline-offset: 2px;
   }
@@ -59,6 +55,30 @@
   max-width: none !important;
 }
 
+/* Design System Elevation & Motion Primitives (150-300ms ease-out) */
+.eg-shadow-sm {
+  box-shadow: var(--eg-shadow-sm);
+}
+
+.eg-shadow-md {
+  box-shadow: var(--eg-shadow-md);
+}
+
+.eg-shadow-lg {
+  box-shadow: var(--eg-shadow-lg);
+}
+
+.eg-card-hover {
+  transition: transform var(--eg-dur-base) var(--eg-ease-out),
+    box-shadow var(--eg-dur-base) var(--eg-ease-out),
+    border-color var(--eg-dur-fast) var(--eg-ease-out);
+}
+
+.eg-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--eg-shadow-lg);
+}
+
 @keyframes egShimmer {
   0% {
     background-position: -200% 0;
@@ -71,9 +91,20 @@
 .eg-shimmer {
   background: linear-gradient(
     90deg,
-    #141a3a 0%,
+    var(--eg-navy-surface) 0%,
     #252c58 50%,
-    #141a3a 100%
+    var(--eg-navy-surface) 100%
+  );
+  background-size: 200% 100%;
+  animation: egShimmer 1.6s ease-in-out infinite;
+}
+
+.eg-shimmer-light {
+  background: linear-gradient(
+    90deg,
+    var(--eg-border) 0%,
+    var(--eg-bg) 50%,
+    var(--eg-border) 100%
   );
   background-size: 200% 100%;
   animation: egShimmer 1.6s ease-in-out infinite;
@@ -82,7 +113,7 @@
 @keyframes egPageEnter {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -90,20 +121,87 @@
   }
 }
 
-.eg-page-enter {
-  animation: egPageEnter 180ms ease-out;
+.eg-page-enter,
+.eg-reveal {
+  animation: egPageEnter var(--eg-dur-base) var(--eg-ease-out);
 }
 
+@keyframes egDrawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.eg-drawer-enter {
+  animation: egDrawerSlideIn var(--eg-dur-base) var(--eg-ease-out);
+}
+
+@keyframes egHeroZoom {
+  from {
+    transform: scale(1.03);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.eg-hero-zoom {
+  animation: egHeroZoom 6s var(--eg-ease-out);
+}
+
+@keyframes egPulseDot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(1.2);
+  }
+}
+
+.eg-pulse-dot {
+  animation: egPulseDot 1.8s ease-in-out infinite;
+}
+
+/* Reduced-Motion Accessibility Switch (OS media query + explicit runtime toggle) */
 @media (prefers-reduced-motion: reduce) {
   .eg-shimmer,
+  .eg-shimmer-light,
   .eg-page-enter,
+  .eg-reveal,
+  .eg-drawer-enter,
+  .eg-hero-zoom,
+  .eg-pulse-dot,
   .animate-pulse {
     animation: none !important;
   }
-  *,
-  *::before,
-  *::after {
+
+  .eg-card-hover,
+  * {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+:root[data-reduced-motion="true"] .eg-shimmer,
+:root[data-reduced-motion="true"] .eg-shimmer-light,
+:root[data-reduced-motion="true"] .eg-page-enter,
+:root[data-reduced-motion="true"] .eg-reveal,
+:root[data-reduced-motion="true"] .eg-drawer-enter,
+:root[data-reduced-motion="true"] .eg-hero-zoom,
+:root[data-reduced-motion="true"] .eg-pulse-dot,
+:root[data-reduced-motion="true"] .animate-pulse {
+  animation: none !important;
+}
+
+:root[data-reduced-motion="true"] *,
+:root[data-reduced-motion="true"] .eg-card-hover {
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }

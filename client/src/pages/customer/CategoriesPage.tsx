@@ -102,7 +102,7 @@ export function CategoriesPage() {
                 <Link
                   key={c.name}
                   to={`/explore?category=${encodeURIComponent(c.name)}&city=${encodeURIComponent(targetCity)}`}
-                  className="bg-card-surface border border-border-line rounded-lg p-md flex items-center justify-between hover:border-electric-purple/40 hover:-translate-y-0.5 transition-all shadow-[0_8px_30px_rgba(11,16,38,0.06)]"
+                  className="bg-card-surface border border-border-line rounded-lg p-md flex items-center justify-between hover:border-electric-purple/40 hover:-translate-y-0.5 transition-all shadow-md"
                 >
                   <div className="flex items-center gap-md">
                     <span className={`w-12 h-12 rounded-md inline-flex items-center justify-center ${c.color}`}>

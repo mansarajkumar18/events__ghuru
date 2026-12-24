@@ -9,32 +9,32 @@ const CATEGORY_FALLBACK: Record<string, { asset: string; icon: string; gradient:
   Comedy: {
     asset: '/media/events/comedy.jpg',
     icon: 'theater_comedy',
-    gradient: 'from-deep-navy via-[#2A1B4E] to-electric-purple',
+    gradient: 'from-deep-navy via-purple-deep to-electric-purple',
   },
   'Food Festivals': {
     asset: '/media/events/food.jpg',
     icon: 'restaurant',
-    gradient: 'from-deep-navy via-[#311A2E] to-electric-purple',
+    gradient: 'from-deep-navy via-navy-surface to-purple-deep',
   },
   Sports: {
     asset: '/media/events/sports.jpg',
     icon: 'sports_cricket',
-    gradient: 'from-deep-navy via-navy-surface to-[#4C1D95]',
+    gradient: 'from-deep-navy via-navy-surface to-purple-deep',
   },
   Workshops: {
     asset: '/media/events/workshop.jpg',
     icon: 'palette',
-    gradient: 'from-[#1B1F3B] via-navy-surface to-electric-purple',
+    gradient: 'from-navy-surface via-deep-navy to-electric-purple',
   },
   'Tech & Meetups': {
     asset: '/media/events/tech.jpg',
     icon: 'terminal',
-    gradient: 'from-deep-navy via-[#172554] to-electric-purple',
+    gradient: 'from-deep-navy via-navy-surface to-electric-purple',
   },
   'Arts & Culture': {
     asset: '/media/events/indie.jpg',
     icon: 'museum',
-    gradient: 'from-deep-navy via-[#2E1065] to-electric-purple',
+    gradient: 'from-deep-navy via-purple-deep to-electric-purple',
   },
 };
 
@@ -46,7 +46,8 @@ export function EventImage({
   src,
   alt,
   category,
-  aspectClass = 'aspect-[16/10]',
+  aspectVariant = 'poster',
+  aspectClass,
   sizes = '(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw',
   eager = false,
   className = '',
@@ -55,6 +56,7 @@ export function EventImage({
   src?: string | null;
   alt: string;
   category?: string;
+  aspectVariant?: 'poster' | 'tile' | 'avatar';
   aspectClass?: string;
   sizes?: string;
   eager?: boolean;
@@ -68,6 +70,14 @@ export function EventImage({
   const [currentSrc, setCurrentSrc] = useState(resolvedInitial);
   const [loaded, setLoaded] = useState(false);
   const [failedAll, setFailedAll] = useState(false);
+
+  const computedAspect =
+    aspectClass ||
+    (aspectVariant === 'tile'
+      ? 'aspect-[4/5]'
+      : aspectVariant === 'avatar'
+        ? 'aspect-square'
+        : 'aspect-[16/10]');
 
   useEffect(() => {
     if (currentSrc !== resolvedInitial) {
@@ -88,7 +98,7 @@ export function EventImage({
 
   return (
     <div
-      className={`relative w-full overflow-hidden bg-deep-navy ${aspectClass} ${className}`}
+      className={`relative w-full overflow-hidden bg-deep-navy ${computedAspect} ${className}`}
     >
       {!loaded && !failedAll && (
         <div
@@ -99,19 +109,14 @@ export function EventImage({
 
       {failedAll ? (
         <div
-          role="img"
-          aria-label={alt}
-          className={`w-full h-full bg-gradient-to-br ${fallbackMeta.gradient} flex flex-col items-center justify-center gap-xs p-sm text-center`}
+          className={`w-full h-full bg-gradient-to-br ${fallbackMeta.gradient} flex flex-col items-center justify-center p-md text-center text-card-surface gap-xs`}
         >
-          <span
-            className="material-symbols-outlined text-[40px] text-purple-light"
-            aria-hidden="true"
-          >
-            {fallbackMeta.icon}
+          <span className="w-12 h-12 rounded-full bg-card-surface/15 inline-flex items-center justify-center">
+            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+              {fallbackMeta.icon}
+            </span>
           </span>
-          <span className="font-label text-label-sm text-purple-light line-clamp-1">
-            {category || 'Live Event'}
-          </span>
+          <span className="font-title text-title-md line-clamp-2">{alt}</span>
         </div>
       ) : (
         <img

@@ -1,0 +1,124 @@
+/*
+ * Event Ghuru Design System Tokens — Single Source of Truth (Phase 2 Spec)
+ * Contrast targets:
+ *   #111827 on #FFFFFF = 17.7:1 (AAA)
+ *   #4B5563 on #FFFFFF = 7.56:1 (AAA — secondary body minimum)
+ *   #6B7280 on #FFFFFF = 4.83:1 (AA — captions >=13px only)
+ *   #FFFFFF on #0B1026 = 18.9:1 (AAA)
+ *   #FFFFFF on #5B21B6 = 9.54:1 (AAA)
+ *   #0B1026 on #FF6B1A = 6.6:1 (AA Large/Bold — Book/Pay CTAs only)
+ */
+
+:root {
+  /* Brand Core */
+  --eg-navy: #0B1026;
+  --eg-navy-rgb: 11 16 38;
+  --eg-navy-surface: #121A3A;
+  --eg-navy-surface-rgb: 18 26 58;
+  --eg-purple: #7C3AED;
+  --eg-purple-rgb: 124 58 237;
+  --eg-purple-deep: #5B21B6;
+  --eg-purple-deep-rgb: 91 33 182;
+  --eg-purple-light: #F1EAFE;
+  --eg-purple-light-rgb: 241 234 254;
+  --eg-orange: #FF6B1A; /* Reserved strictly for Book / Pay / primary money CTA */
+  --eg-orange-rgb: 255 107 26;
+
+  /* Semantic Status */
+  --eg-success: #16A34A;
+  --eg-success-rgb: 22 163 74;
+  --eg-success-tint: #DCFCE7;
+  --eg-warning: #D97706;
+  --eg-warning-rgb: 217 119 6;
+  --eg-warning-tint: #FEF3C7;
+  --eg-danger: #DC2626;
+  --eg-danger-rgb: 220 38 38;
+  --eg-danger-tint: #FEE2E2;
+  --eg-info: #0284C7;
+  --eg-info-rgb: 2 132 199;
+  --eg-info-tint: #E0F2FE;
+
+  /* Neutrals & Surfaces */
+  --eg-bg: #F6F7FB;
+  --eg-bg-rgb: 246 247 251;
+  --eg-surface: #FFFFFF;
+  --eg-surface-rgb: 255 255 255;
+  --eg-border: #E5E7F0;
+  --eg-border-rgb: 229 231 240;
+  --eg-text-primary: #111827;
+  --eg-text-primary-rgb: 17 24 39;
+  --eg-text-secondary: #4B5563;
+  --eg-text-secondary-rgb: 75 85 99;
+  --eg-text-caption: #6B7280;
+  --eg-text-caption-rgb: 107 114 128;
+
+  /* Chart Palette */
+  --eg-chart-1: #7C3AED;
+  --eg-chart-2: #0284C7;
+  --eg-chart-3: #16A34A;
+  --eg-chart-4: #D97706;
+  --eg-chart-5: #FF6B1A;
+
+  /* City Accent Tints (tiles/collections only — never replace primary purple) */
+  --eg-city-chennai: #0D9488;
+  --eg-city-chennai-tint: #CCFBF1;
+  --eg-city-bengaluru: #16A34A;
+  --eg-city-bengaluru-tint: #DCFCE7;
+  --eg-city-mumbai: #D97706;
+  --eg-city-mumbai-tint: #FEF3C7;
+  --eg-city-delhi: #E11D48;
+  --eg-city-delhi-tint: #FFE4E6;
+  --eg-city-hyderabad: #7C3AED;
+  --eg-city-hyderabad-tint: #EDE9FE;
+  --eg-city-pune: #4F46E5;
+  --eg-city-pune-tint: #E0E7FF;
+
+  /* Typography */
+  --eg-font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --eg-font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+  --eg-text-floor: 12px;
+
+  /* Spacing & Shape (4px grid) */
+  --eg-radius-sm: 8px;
+  --eg-radius-control: 12px;
+  --eg-radius-card: 16px;
+  --eg-radius-pill: 9999px;
+
+  /* Elevation Scale */
+  --eg-shadow-sm: 0 1px 2px rgba(11, 16, 38, 0.05), 0 1px 3px rgba(11, 16, 38, 0.04);
+  --eg-shadow-md: 0 8px 24px rgba(11, 16, 38, 0.07);
+  --eg-shadow-lg: 0 16px 40px rgba(11, 16, 38, 0.14);
+
+  /* Motion */
+  --eg-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --eg-dur-fast: 150ms;
+  --eg-dur-base: 220ms;
+  --eg-dur-slow: 300ms;
+
+  /* Density defaults (comfortable) */
+  --eg-cell-py: 12px;
+  --eg-cell-px: 16px;
+  --eg-row-min-h: 52px;
+}
+
+[data-density="compact"] {
+  --eg-cell-py: 8px;
+  --eg-cell-px: 12px;
+  --eg-row-min-h: 40px;
+}
+
+/* Role Personalities (Same Tokens, Distinct Temperature) */
+[data-role-theme="customer"] {
+  --eg-role-surface: var(--eg-bg);
+  --eg-role-shadow: var(--eg-shadow-md);
+}
+
+[data-role-theme="organizer"] {
+  --eg-role-surface: var(--eg-bg);
+  --eg-role-shadow: var(--eg-shadow-md);
+}
+
+[data-role-theme="admin"] {
+  --eg-role-surface: var(--eg-bg);
+  --eg-role-shadow: var(--eg-shadow-sm);
+}

@@ -144,7 +144,7 @@ export function PerformanceCharts({
   return (
     <div className="flex flex-col gap-lg">
       {/* 1. Revenue Trend (GMV vs Net Revenue vs Refunds) */}
-      <section className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col gap-md shadow-[0_8px_30px_rgba(11,16,38,0.06)]">
+      <section className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col gap-md shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-sm">
           <div>
             <h2 className="font-headline text-title-md text-main-text">
@@ -209,7 +209,7 @@ export function PerformanceCharts({
                       />
                     )}
                   </div>
-                  <span className="font-label text-[11px] text-muted-text tabular-nums truncate max-w-[60px]">
+                  <span className="font-label text-label-sm text-secondary-text tabular-nums truncate max-w-[64px]">
                     {point.label.slice(5)}
                   </span>
                 </button>

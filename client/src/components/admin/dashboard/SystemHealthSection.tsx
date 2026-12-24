@@ -57,6 +57,7 @@ export function SystemHealthSection({
               <StatusPill
                 label={health.overall}
                 tone={health.overall === 'HEALTHY' ? 'success' : 'error'}
+                surface="dark"
               />
             )}
           </div>

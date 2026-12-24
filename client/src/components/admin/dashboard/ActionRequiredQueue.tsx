@@ -27,7 +27,7 @@ export function ActionRequiredQueue({
   onRetry: () => void;
 }) {
   return (
-    <section className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col gap-sm shadow-[0_8px_30px_rgba(11,16,38,0.06)]">
+    <section className="bg-card-surface border border-border-line rounded-lg p-md md:p-lg flex flex-col gap-sm shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <div>
           <h2 className="font-headline text-title-md text-main-text">Action Required Queue</h2>

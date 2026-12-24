@@ -21,10 +21,12 @@ export function KpiCard({
   subtitle,
   delta,
   deltaTone = 'success',
-  stroke = '#12B76A',
+  stroke = 'var(--eg-success)',
   points,
   series,
   to,
+  loading = false,
+  emptyLabel,
 }: {
   label: string;
   value: string;
@@ -35,36 +37,50 @@ export function KpiCard({
   points?: string;
   series?: number[];
   to?: string;
+  loading?: boolean;
+  emptyLabel?: string;
 }) {
+  if (loading) {
+    return (
+      <article className="bg-card-surface border border-border-line rounded-lg p-md shadow-sm flex flex-col gap-xs h-full animate-pulse">
+        <div className="h-3.5 w-28 bg-border-line rounded" />
+        <div className="h-8 w-24 bg-border-line rounded" />
+        <div className="h-3.5 w-36 bg-border-line rounded" />
+      </article>
+    );
+  }
+
   const polylinePoints = series !== undefined ? buildPolylinePoints(series) : points ?? '2,24 70,24';
   const toneClasses =
     deltaTone === 'error'
       ? 'bg-error/15 text-error'
       : deltaTone === 'neutral'
-        ? 'bg-page-bg text-muted-text border border-border-line'
+        ? 'bg-page-bg text-secondary-text border border-border-line'
         : 'bg-success/15 text-main-text';
 
   const inner = (
     <article
-      className={`bg-card-surface border border-border-line rounded-lg p-md shadow-[0_8px_30px_rgba(11,16,38,0.06)] flex flex-col gap-xs h-full ${
-        to ? 'hover:border-electric-purple/40 hover:-translate-y-0.5 transition-all' : ''
+      className={`bg-card-surface border border-border-line rounded-lg p-md shadow-sm flex flex-col gap-xs h-full ${
+        to ? 'eg-card-hover hover:border-electric-purple/50' : ''
       }`}
     >
       <div className="flex items-start justify-between gap-xs">
-        <span className="font-label text-label-sm uppercase text-muted-text">{label}</span>
+        <span className="font-label text-label-sm uppercase text-secondary-text">{label}</span>
         {to && (
-          <span className="material-symbols-outlined text-[16px] text-muted-text" aria-hidden="true">
+          <span className="material-symbols-outlined text-[16px] text-secondary-text shrink-0" aria-hidden="true">
             arrow_outward
           </span>
         )}
       </div>
       <div className="flex items-end justify-between gap-sm">
-        <span className="font-price text-headline-md text-main-text tabular-nums">{value}</span>
+        <span className="font-headline text-kpi text-main-text tabular-nums">
+          {emptyLabel ?? value}
+        </span>
         <svg width="72" height="28" viewBox="0 0 72 28" aria-hidden="true" className="shrink-0">
           <polyline fill="none" stroke={stroke} strokeWidth="2.5" points={polylinePoints} />
         </svg>
       </div>
-      {subtitle && <p className="font-body text-label-sm text-muted-text tabular-nums">{subtitle}</p>}
+      {subtitle && <p className="font-body text-caption text-secondary-text tabular-nums">{subtitle}</p>}
       {delta && (
         <span className={`px-xs py-micro rounded-full font-label text-label-sm w-fit tabular-nums ${toneClasses}`}>
           {delta}
