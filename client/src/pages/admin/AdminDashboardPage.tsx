@@ -28,6 +28,10 @@ import {
   SystemHealthSection,
   type HealthReport,
 } from '../../components/admin/dashboard/SystemHealthSection';
+import {
+  MarketplaceRadarCard,
+  type MarketplaceRadarData,
+} from '../../components/admin/dashboard/MarketplaceRadarCard';
 
 interface KpiDelta {
   abs: number;
@@ -159,6 +163,10 @@ export function AdminDashboardPage() {
   const [healthLoading, setHealthLoading] = useState(true);
   const [healthError, setHealthError] = useState('');
 
+  const [radar, setRadar] = useState<MarketplaceRadarData | null>(null);
+  const [radarLoading, setRadarLoading] = useState(true);
+  const [radarError, setRadarError] = useState('');
+
   const [exporting, setExporting] = useState(false);
   const [density, setDensity] = useState<'comfortable' | 'compact'>(() => {
     try {
@@ -248,13 +256,26 @@ export function AdminDashboardPage() {
     }
   }, []);
 
+  const fetchRadar = useCallback(async () => {
+    setRadarLoading(true);
+    setRadarError('');
+    try {
+      setRadar(await apiFetch<MarketplaceRadarData>('/admin/dashboard/radar'));
+    } catch (err) {
+      setRadarError(err instanceof Error ? err.message : 'Marketplace Radar load failed');
+    } finally {
+      setRadarLoading(false);
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     fetchKpis();
     fetchQueue();
     fetchPulse();
     fetchPerf();
     fetchHealth();
-  }, [fetchKpis, fetchQueue, fetchPulse, fetchPerf, fetchHealth]);
+    fetchRadar();
+  }, [fetchKpis, fetchQueue, fetchPulse, fetchPerf, fetchHealth, fetchRadar]);
 
   useEffect(() => {
     refreshAll();
@@ -478,7 +499,15 @@ export function AdminDashboardPage() {
           onRetry={fetchPulse}
         />
 
-        {/* 4. System & Money Health */}
+        {/* 4. Marketplace Radar (Signature #7) */}
+        <MarketplaceRadarCard
+          data={radar}
+          loading={radarLoading}
+          error={radarError}
+          onRetry={fetchRadar}
+        />
+
+        {/* 5. System & Money Health */}
         <SystemHealthSection
           health={health}
           loading={healthLoading}

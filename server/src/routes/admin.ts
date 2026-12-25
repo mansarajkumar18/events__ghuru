@@ -203,6 +203,125 @@ router.get(
 );
 
 router.get(
+  '/dashboard/radar',
+  requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD),
+  async (_req, res, next) => {
+    try {
+      const [alerts, liveEvents, atRiskEvents, openReports] = await Promise.all([
+        prisma.savedSearchAlert.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 500,
+          select: { city: true, category: true, mood: true, queryText: true, maxPriceInr: true },
+        }),
+        prisma.event.findMany({
+          where: { status: 'LIVE', isDemo: false },
+          select: { id: true, city: true, category: true },
+        }),
+        prisma.event.findMany({
+          where: {
+            isDemo: false,
+            OR: [{ status: 'FLAGGED' }, { status: 'PENDING_APPROVAL' }, { organizerVerified: false, status: 'LIVE' }],
+          },
+          orderBy: { updatedAt: 'desc' },
+          take: 8,
+          select: {
+            id: true,
+            title: true,
+            city: true,
+            category: true,
+            status: true,
+            organizerName: true,
+            organizerVerified: true,
+            minPriceInr: true,
+          },
+        }),
+        prisma.moderationReport.findMany({
+          where: { status: 'OPEN' },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+          select: { id: true, targetType: true, severity: true, city: true },
+        }),
+      ]);
+
+      // Group real demand alerts by city + category/mood/query
+      const demandMap = new Map<string, { city: string; topic: string; count: number; maxBudget: number | null }>();
+      for (const a of alerts) {
+        const topic = a.category || a.mood || (a.queryText ? a.queryText.trim() : 'All Events');
+        const key = `${a.city}::${topic}`.toLowerCase();
+        const prev = demandMap.get(key);
+        if (prev) {
+          prev.count += 1;
+          if (a.maxPriceInr && (!prev.maxBudget || a.maxPriceInr < prev.maxBudget)) {
+            prev.maxBudget = a.maxPriceInr;
+          }
+        } else {
+          demandMap.set(key, { city: a.city, topic, count: 1, maxBudget: a.maxPriceInr ?? null });
+        }
+      }
+
+      const citySupply = new Map<string, number>();
+      const categorySupply = new Map<string, number>();
+      for (const e of liveEvents) {
+        citySupply.set(e.city, (citySupply.get(e.city) || 0) + 1);
+        categorySupply.set(e.category, (categorySupply.get(e.category) || 0) + 1);
+      }
+
+      const demandGaps = Array.from(demandMap.values())
+        .map((d) => ({
+          ...d,
+          liveSupply:
+            d.city === 'All'
+              ? liveEvents.length
+              : liveEvents.filter(
+                  (e) =>
+                    e.city.toLowerCase() === d.city.toLowerCase() &&
+                    (d.topic === 'All Events' || e.category.toLowerCase() === d.topic.toLowerCase()),
+                ).length,
+        }))
+        .sort((a, b) => b.count - a.count || a.liveSupply - b.liveSupply)
+        .slice(0, 6);
+
+      const supplyBreakdown = Array.from(citySupply.entries())
+        .map(([city, liveCount]) => ({ city, liveCount }))
+        .sort((a, b) => a.liveCount - b.liveCount)
+        .slice(0, 6);
+
+      const riskFlags = atRiskEvents.map((e) => ({
+        id: e.id,
+        title: e.title,
+        city: e.city,
+        organizerName: e.organizerName,
+        status: e.status,
+        reason:
+          e.status === 'FLAGGED'
+            ? 'Flagged for moderation'
+            : e.status === 'PENDING_APPROVAL'
+              ? 'Waiting approval'
+              : 'Live without verified KYC',
+        href: e.status === 'FLAGGED' ? '/admin/moderation' : '/admin/approvals',
+      }));
+
+      res.json({
+        generatedAt: new Date().toISOString(),
+        totals: {
+          savedAlerts: alerts.length,
+          liveEvents: liveEvents.length,
+          openReports: openReports.length,
+          highSeverityReports: openReports.filter((r) => r.severity === 'HIGH' || r.severity === 'CRITICAL').length,
+          atRiskEvents: riskFlags.length,
+          lowSupplyCities: supplyBreakdown.filter((c) => c.liveCount <= 2).length,
+        },
+        demandGaps,
+        supplyBreakdown,
+        riskFlags,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
   '/dashboard/performance',
   requirePermission(ADMIN_PERMISSIONS.VIEW_DASHBOARD),
   async (req, res, next) => {
