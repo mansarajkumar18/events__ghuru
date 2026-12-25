@@ -3256,6 +3256,220 @@ function parseAuditFilters(q: Record<string, unknown>): AuditLogFilters {
   };
 }
 
+router.get(
+  '/security/login-activity',
+  requirePermission(ADMIN_PERMISSIONS.VIEW_AUDIT_LOGS),
+  async (_req, res, next) => {
+    try {
+      const [sessions, authLogs] = await Promise.all([
+        prisma.userSession.findMany({
+          orderBy: { lastSeenAt: 'desc' },
+          take: 50,
+          select: {
+            id: true,
+            userId: true,
+            deviceLabel: true,
+            ipAddress: true,
+            lastSeenAt: true,
+            revokedAt: true,
+            createdAt: true,
+            user: {
+              select: { name: true, email: true, role: true },
+            },
+          },
+        }),
+        prisma.adminAuditLog.findMany({
+          where: {
+            OR: [
+              { action: { contains: 'LOGIN' } },
+              { action: { contains: 'AUTH' } },
+              { action: { contains: '2FA' } },
+              { action: { contains: 'TOTP' } },
+              { action: { contains: 'REVOKE' } },
+              { action: { contains: 'SUSPEND' } },
+            ],
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          select: {
+            id: true,
+            actorEmail: true,
+            actorName: true,
+            actorRole: true,
+            action: true,
+            targetType: true,
+            reason: true,
+            ipAddress: true,
+            createdAt: true,
+          },
+        }),
+      ]);
+
+      // Detect real suspicious signals from session IPs and auth audit entries
+      const ipsByUser = new Map<string, { name: string; email: string; ips: Set<string> }>();
+      for (const s of sessions) {
+        if (s.revokedAt || !s.ipAddress) continue;
+        const entry = ipsByUser.get(s.userId) || {
+          name: s.user.name,
+          email: s.user.email,
+          ips: new Set<string>(),
+        };
+        entry.ips.add(s.ipAddress);
+        ipsByUser.set(s.userId, entry);
+      }
+
+      const suspiciousFlags: Array<{
+        id: string;
+        severity: 'HIGH' | 'MEDIUM';
+        type: string;
+        summary: string;
+        detectedAt: string;
+      }> = [];
+
+      for (const [userId, info] of ipsByUser.entries()) {
+        if (info.ips.size >= 3) {
+          suspiciousFlags.push({
+            id: `multi-ip-${userId}`,
+            severity: 'MEDIUM',
+            type: 'MULTI_IP_SESSION',
+            summary: `${info.name} (${maskEmail(info.email)}) has active sessions across ${info.ips.size} distinct IPs`,
+            detectedAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      const failCounts = new Map<string, { count: number; lastAt: Date; ip: string | null }>();
+      for (const log of authLogs) {
+        if (!/FAIL|DENIED|INVALID/i.test(log.action)) continue;
+        const key = log.ipAddress || log.actorEmail || 'unknown';
+        const prev = failCounts.get(key);
+        if (prev) {
+          prev.count += 1;
+          if (log.createdAt > prev.lastAt) prev.lastAt = log.createdAt;
+        } else {
+          failCounts.set(key, { count: 1, lastAt: log.createdAt, ip: log.ipAddress });
+        }
+      }
+      for (const [key, info] of failCounts.entries()) {
+        if (info.count >= 3) {
+          suspiciousFlags.push({
+            id: `auth-fail-${key}`,
+            severity: 'HIGH',
+            type: 'REPEATED_AUTH_FAILURE',
+            summary: `${info.count} failed authentication events from ${info.ip || maskEmail(key)}`,
+            detectedAt: info.lastAt.toISOString(),
+          });
+        }
+      }
+
+      res.json({
+        generatedAt: new Date().toISOString(),
+        sessions: sessions.map((s) => ({
+          id: s.id,
+          userId: s.userId,
+          userName: s.user.name,
+          userEmailMasked: maskEmail(s.user.email),
+          userRole: s.user.role,
+          deviceLabel: s.deviceLabel,
+          ipAddress: s.ipAddress || 'unknown',
+          lastSeenAt: s.lastSeenAt,
+          revokedAt: s.revokedAt,
+        })),
+        authLogs: authLogs.map((l) => ({
+          ...l,
+          actorEmailMasked: maskEmail(l.actorEmail),
+        })),
+        suspiciousFlags,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get(
+  '/users/reported-accounts',
+  requirePermission(ADMIN_PERMISSIONS.MANAGE_USERS),
+  async (_req, res, next) => {
+    try {
+      const reports = await prisma.moderationReport.findMany({
+        where: {
+          status: { in: ['OPEN', 'ESCALATED'] },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+        select: {
+          id: true,
+          targetType: true,
+          targetId: true,
+          targetTitle: true,
+          targetOwnerId: true,
+          organizerName: true,
+          city: true,
+          reason: true,
+          severity: true,
+          status: true,
+          createdAt: true,
+        },
+      });
+
+      const grouped = new Map<
+        string,
+        {
+          accountKey: string;
+          targetOwnerId: string | null;
+          label: string;
+          targetType: string;
+          city: string;
+          reportCount: number;
+          highestSeverity: string;
+          latestReason: string;
+          latestAt: Date;
+        }
+      >();
+
+      const rank: Record<string, number> = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+      for (const r of reports) {
+        const key = r.targetOwnerId || `${r.targetType}:${r.targetId}`;
+        const prev = grouped.get(key);
+        if (prev) {
+          prev.reportCount += 1;
+          if ((rank[r.severity] || 0) > (rank[prev.highestSeverity] || 0)) {
+            prev.highestSeverity = r.severity;
+          }
+          if (r.createdAt > prev.latestAt) {
+            prev.latestAt = r.createdAt;
+            prev.latestReason = r.reason;
+          }
+        } else {
+          grouped.set(key, {
+            accountKey: key,
+            targetOwnerId: r.targetOwnerId,
+            label: r.organizerName || r.targetTitle,
+            targetType: r.targetType,
+            city: r.city || '—',
+            reportCount: 1,
+            highestSeverity: r.severity,
+            latestReason: r.reason,
+            latestAt: r.createdAt,
+          });
+        }
+      }
+
+      const accounts = Array.from(grouped.values()).sort(
+        (a, b) => (rank[b.highestSeverity] || 0) - (rank[a.highestSeverity] || 0) || b.reportCount - a.reportCount,
+      );
+
+      res.json({
+        totalOpenReports: reports.length,
+        reportedAccounts: accounts,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.get('/audit-logs', requirePermission(ADMIN_PERMISSIONS.VIEW_AUDIT_LOGS), async (req, res, next) => {
   try {
     const result = await queryAdminAuditLogs(parseAuditFilters(req.query as Record<string, unknown>));

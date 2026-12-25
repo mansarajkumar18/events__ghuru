@@ -64,6 +64,39 @@ interface AuditLogRow {
   createdAt: string;
 }
 
+interface LoginActivityResp {
+  generatedAt: string;
+  sessions: Array<{
+    id: string;
+    userId: string;
+    userName: string;
+    userEmailMasked: string;
+    userRole: string;
+    deviceLabel: string;
+    ipAddress: string;
+    lastSeenAt: string;
+    revokedAt: string | null;
+  }>;
+  authLogs: Array<{
+    id: string;
+    actorEmailMasked: string;
+    actorName: string;
+    actorRole: string;
+    action: string;
+    targetType: string;
+    reason: string | null;
+    ipAddress: string | null;
+    createdAt: string;
+  }>;
+  suspiciousFlags: Array<{
+    id: string;
+    severity: 'HIGH' | 'MEDIUM';
+    type: string;
+    summary: string;
+    detectedAt: string;
+  }>;
+}
+
 interface HealthDetailsResp {
   overall: string;
   environment: string;
@@ -96,8 +129,13 @@ export function AdminSecurityAuditPage() {
   const { user, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab =
-    (searchParams.get('tab') as 'profile' | 'admins' | 'audit' | 'notifications' | 'health') ||
-    'profile';
+    (searchParams.get('tab') as
+      | 'profile'
+      | 'admins'
+      | 'audit'
+      | 'activity'
+      | 'notifications'
+      | 'health') || 'profile';
 
   const perms = user?.permissions || [];
   const hasPerm = (p: string) => user?.adminSubRole === 'SUPER_ADMIN' || perms.includes('*') || perms.includes(p);
@@ -138,6 +176,7 @@ export function AdminSecurityAuditPage() {
     anomalies: Array<{ id: string; severity: string; title: string; detail: string; href: string }>;
   } | null>(null);
   const [health, setHealth] = useState<HealthDetailsResp | null>(null);
+  const [loginActivity, setLoginActivity] = useState<LoginActivityResp | null>(null);
   const [warnFailPct, setWarnFailPct] = useState(15);
   const [critFailPct, setCritFailPct] = useState(30);
   const [refundWarnPct, setRefundWarnPct] = useState(10);
@@ -187,6 +226,9 @@ export function AdminSecurityAuditPage() {
       } else if (tab === 'health') {
         const hRes = await apiFetch<HealthDetailsResp>('/admin/health/details');
         setHealth(hRes);
+      } else if (tab === 'activity') {
+        const actRes = await apiFetch<LoginActivityResp>('/admin/security/login-activity');
+        setLoginActivity(actRes);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load security data');
@@ -342,6 +384,7 @@ export function AdminSecurityAuditPage() {
             ['profile', 'Profile & 2FA', true],
             ['admins', 'Admins & RBAC', hasPerm('MANAGE_ADMINS')],
             ['audit', 'Immutable Audit Trail', hasPerm('VIEW_AUDIT_LOGS')],
+            ['activity', 'Login Activity & Alerts', hasPerm('VIEW_AUDIT_LOGS')],
             ['notifications', 'Notification Centre', hasPerm('VIEW_DASHBOARD')],
             ['health', 'System Health', hasPerm('VIEW_DASHBOARD')],
           ] as const
@@ -663,6 +706,107 @@ export function AdminSecurityAuditPage() {
                     </div>
                   </div>
                 ))}
+              </section>
+            </div>
+          )}
+
+          {tab === 'activity' && loginActivity && (
+            <div className="space-y-md">
+              <section className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-sm">
+                <h2 className="font-headline text-title-md text-main-text">
+                  Suspicious Activity Flags ({loginActivity.suspiciousFlags.length})
+                </h2>
+                {loginActivity.suspiciousFlags.length === 0 ? (
+                  <p className="font-body text-body-sm text-success">
+                    No multi-IP session bursts or repeated failed logins detected in recent logs.
+                  </p>
+                ) : (
+                  loginActivity.suspiciousFlags.map((flag) => (
+                    <div
+                      key={flag.id}
+                      className="p-sm rounded-md bg-page-bg border border-border-line flex flex-wrap items-center justify-between gap-xs"
+                    >
+                      <div>
+                        <p className="font-label text-label-md text-main-text">{flag.summary}</p>
+                        <p className="font-body text-label-sm text-muted-text">
+                          {flag.type} · {formatDateTime(flag.detectedAt)}
+                        </p>
+                      </div>
+                      <StatusPill
+                        label={flag.severity}
+                        tone={flag.severity === 'HIGH' ? 'error' : 'warning'}
+                      />
+                    </div>
+                  ))
+                )}
+              </section>
+
+              <section className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-sm overflow-x-auto">
+                <h2 className="font-headline text-title-md text-main-text">
+                  Recent User Sessions ({loginActivity.sessions.length})
+                </h2>
+                {loginActivity.sessions.length === 0 ? (
+                  <p className="font-body text-body-sm text-muted-text">No sessions recorded yet.</p>
+                ) : (
+                  <table className="w-full text-left border-collapse text-label-sm">
+                    <thead>
+                      <tr className="border-b border-border-line text-muted-text">
+                        <th className="py-xs pr-sm">User</th>
+                        <th className="py-xs pr-sm">Role</th>
+                        <th className="py-xs pr-sm">Device</th>
+                        <th className="py-xs pr-sm">IP</th>
+                        <th className="py-xs pr-sm">Last Seen</th>
+                        <th className="py-xs">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {loginActivity.sessions.map((s) => (
+                        <tr key={s.id} className="border-b border-border-line/60">
+                          <td className="py-xs pr-sm">
+                            <span className="font-label text-main-text block">{s.userName}</span>
+                            <span className="text-muted-text">{s.userEmailMasked}</span>
+                          </td>
+                          <td className="py-xs pr-sm">{s.userRole}</td>
+                          <td className="py-xs pr-sm">{s.deviceLabel}</td>
+                          <td className="py-xs pr-sm tabular-nums">{s.ipAddress}</td>
+                          <td className="py-xs pr-sm tabular-nums">{formatDateTime(s.lastSeenAt)}</td>
+                          <td className="py-xs">
+                            <StatusPill
+                              label={s.revokedAt ? 'Revoked' : 'Active'}
+                              tone={s.revokedAt ? 'neutral' : 'success'}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+
+              <section className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-sm">
+                <h2 className="font-headline text-title-md text-main-text">
+                  Recent Auth &amp; Security Events ({loginActivity.authLogs.length})
+                </h2>
+                {loginActivity.authLogs.length === 0 ? (
+                  <p className="font-body text-body-sm text-muted-text">No auth audit entries recorded yet.</p>
+                ) : (
+                  loginActivity.authLogs.map((l) => (
+                    <div
+                      key={l.id}
+                      className="p-sm rounded-md bg-page-bg border border-border-line flex flex-wrap items-center justify-between gap-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-label text-label-md text-main-text">
+                          {l.action} — {l.actorName} ({l.actorEmailMasked})
+                        </p>
+                        <p className="font-body text-label-sm text-muted-text">
+                          {l.actorRole} · IP {l.ipAddress || 'unknown'} · {formatDateTime(l.createdAt)}
+                        </p>
+                      </div>
+                      <StatusPill label={l.targetType} tone="neutral" />
+                    </div>
+                  ))
+                )}
               </section>
             </div>
           )}
