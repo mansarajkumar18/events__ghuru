@@ -1009,3 +1009,18 @@ model EventWaitlist {
   @@unique([eventId, email])
   @@index([eventId])
 }
+
+model SavedSearchAlert {
+  id          String   @id @default(cuid())
+  userId      String?
+  email       String
+  city        String   @default("All")
+  category    String?
+  mood        String?
+  queryText   String?
+  maxPriceInr Int?
+  createdAt   DateTime @default(now())
+
+  @@index([city, category])
+  @@index([email])
+}

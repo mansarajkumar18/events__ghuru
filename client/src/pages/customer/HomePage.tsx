@@ -1,33 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
-import { useCity, CITIES } from '../../context/CityContext';
+import { useCity } from '../../context/CityContext';
 import { useAuth } from '../../context/AuthContext';
 import type { EventDoc } from '../../types';
 import { EventCard } from '../../components/ui/EventCard';
-import { EventImage } from '../../components/ui/EventImage';
-import { SearchAutocompleteInput, recordRecentSearch } from '../../components/ui/SearchAutocompleteInput';
+import { CategoryTile, CityTile } from '../../components/ui/DiscoveryTiles';
 import { CardSkeleton, EmptyState, ErrorRetry } from '../../components/ui/StateViews';
-import { formatInr } from '../../lib/format';
-import { buildHomeDiscoverySections } from '../../lib/discoveryRules';
+import {
+  buildHomeDiscoverySections,
+  type HomeEventVelocity,
+} from '../../lib/discoveryRules';
+import { parseNaturalSearchQuery } from '../../lib/naturalSearch';
+import { HomeHeroSection } from '../../components/home/HomeHeroSection';
+import { WeekendQuickFinderStrip } from '../../components/home/WeekendQuickFinderStrip';
+import {
+  VerifiedOrganizersSpotlight,
+  type VerifiedOrganizerSpotlightItem,
+} from '../../components/home/VerifiedOrganizersSpotlight';
+import {
+  HomeValuePropsSection,
+  ThinCityAlertCard,
+} from '../../components/home/HomeValuePropsSection';
 
-const MOOD_CHIPS = [
-  { label: 'Tonight', query: 'mood=Tonight' },
-  { label: 'This Weekend', query: 'mood=This+Weekend' },
-  { label: 'Under ₹499', query: 'priceMax=499&priceMaxStrict=true' },
-  { label: 'Date Night', query: 'mood=Date+Night' },
-  { label: 'Family Friendly', query: 'mood=Family+Friendly' },
-  { label: 'Free Events', query: 'freeOnly=true' },
-];
+interface HomeInsightsResponse {
+  velocity7d: Record<string, HomeEventVelocity>;
+  verifiedOrganizers: VerifiedOrganizerSpotlightItem[];
+  personalization: {
+    isPersonalized: boolean;
+    userCity: string | null;
+    interests: string[];
+    wishlistCategories: string[];
+    reasonsByEventId: Record<string, string>;
+  };
+  trendingIdsOrdered: string[];
+}
 
-const CATEGORY_ICON: Record<string, { icon: string; desc: string }> = {
-  Concerts: { icon: 'music_note', desc: 'Live stadium & indie shows' },
-  Comedy: { icon: 'theater_comedy', desc: 'Stand-up specials & improv' },
-  'Food Festivals': { icon: 'restaurant', desc: 'Pop-ups, tastings & trucks' },
-  Sports: { icon: 'sports_cricket', desc: 'Screenings & tournaments' },
-  Workshops: { icon: 'palette', desc: 'Pottery, art & hands-on craft' },
-  'Tech & Meetups': { icon: 'terminal', desc: 'AI summits & dev talks' },
-  'Arts & Culture': { icon: 'museum', desc: 'Sufi nights & heritage events' },
+const CATEGORY_DESCRIPTIONS: Record<string, string> = {
+  Concerts: 'Stadium tours, indie sets & live music nights',
+  Comedy: 'Stand-up specials, improv & club showcases',
+  'Food Festivals': 'Curated street tastings, pop-ups & trucks',
+  Sports: 'Live fan screenings, cricket & active mornings',
+  Workshops: 'Hands-on pottery, studio art & creative crafts',
+  'Tech & Meetups': 'AI builder summits, founder mixers & talks',
+  'Arts & Culture': 'Sufi evenings, heritage walks & theatre',
 };
 
 export function HomePage() {
@@ -40,6 +56,8 @@ export function HomePage() {
   const [allEvents, setAllEvents] = useState<EventDoc[]>([]);
   const [metaCategories, setMetaCategories] = useState<Array<{ name: string; count: number }>>([]);
   const [metaCities, setMetaCities] = useState<Array<{ name: string; eventCount: number }>>([]);
+  const [commissionPercent, setCommissionPercent] = useState<number>(8);
+  const [insights, setInsights] = useState<HomeInsightsResponse | null>(null);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -47,68 +65,126 @@ export function HomePage() {
   const [searchText, setSearchText] = useState('');
   const [searchCity, setSearchCity] = useState(city === 'All' ? 'Chennai' : city);
   const [searchDate, setSearchDate] = useState('THIS_WEEKEND');
-  const [slideIdx, setSlideIdx] = useState(0);
-  const [carouselPaused, setCarouselPaused] = useState(false);
+  const [nearMeState, setNearMeState] = useState({ locating: false, message: '' });
+  const [showLaunchingSoon, setShowLaunchingSoon] = useState(false);
+  const loadSeqRef = useRef(0);
+  const metaLoadedRef = useRef(false);
 
   const loadData = async () => {
+    const reqId = ++loadSeqRef.current;
     setLoading(true);
     setError('');
     try {
-      const [evRes, allRes, metaRes, wishRes] = await Promise.all([
-        apiFetch<{ events: EventDoc[] }>(`/events?city=${encodeURIComponent(city)}`),
-        city === 'All'
-          ? Promise.resolve(null)
-          : apiFetch<{ events: EventDoc[] }>('/events?city=All&limit=20').catch(() => null),
-        apiFetch<{
-          categories: Array<{ name: string; count: number }>;
-          cities: Array<{ name: string; eventCount: number }>;
-        }>('/events/meta').catch(() => ({ categories: [], cities: [] })),
+      const needStaticMeta = !metaLoadedRef.current;
+      const needAllFetch = !metaLoadedRef.current || allEvents.length === 0;
+      const [allRes, metaRes, insightsRes, wishRes] = await Promise.all([
+        needAllFetch
+          ? apiFetch<{ events: EventDoc[] }>('/events?city=All&limit=40')
+          : Promise.resolve({ events: allEvents }),
+        needStaticMeta
+          ? apiFetch<{
+              categories: Array<{ name: string; count: number }>;
+              cities: Array<{ name: string; eventCount: number }>;
+              commissionPercent?: number;
+            }>('/events/meta').catch(() => ({
+              categories: [],
+              cities: [],
+              commissionPercent: 8,
+            }))
+          : Promise.resolve(null),
+        !insights || needStaticMeta
+          ? apiFetch<HomeInsightsResponse>('/events/home-insights').catch(() => null)
+          : Promise.resolve(insights),
         user
           ? apiFetch<{ wishlistIds: string[] }>('/users/wishlist').catch(() => ({ wishlistIds: [] }))
           : Promise.resolve({ wishlistIds: [] }),
       ]);
-      setCityEvents(evRes.events);
-      setAllEvents(allRes ? allRes.events : evRes.events);
-      setMetaCategories(metaRes.categories || []);
-      setMetaCities(metaRes.cities || []);
+      if (reqId !== loadSeqRef.current) return;
+
+      let resolvedCityEvents =
+        city === 'All' ? allRes.events : allRes.events.filter((e) => e.city === city);
+      // If catalogue grows beyond 40 live events, also fetch city-specific endpoint cleanly
+      if (city !== 'All' && allRes.events.length >= 40) {
+        const specific = await apiFetch<{ events: EventDoc[] }>(
+          `/events?city=${encodeURIComponent(city)}`
+        ).catch(() => null);
+        if (specific) resolvedCityEvents = specific.events;
+        if (reqId !== loadSeqRef.current) return;
+      }
+
+      setAllEvents(allRes.events);
+      setCityEvents(resolvedCityEvents);
+      if (metaRes) {
+        metaLoadedRef.current = true;
+        setMetaCategories(metaRes.categories || []);
+        setMetaCities(metaRes.cities || []);
+        setCommissionPercent(metaRes.commissionPercent ?? 8);
+      }
+      setInsights(insightsRes);
       setWishlistIds(wishRes.wishlistIds);
-      setSlideIdx(0);
     } catch (err) {
+      if (reqId !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Unable to fetch events');
     } finally {
-      setLoading(false);
+      if (reqId === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     setSearchCity(city);
     loadData();
-  }, [city, user?.id]);
+  }, [city]);
 
-  // Shared thin-catalogue rules: hero slides never repeat in rails below, thin rails hide or cross-city label
+  useEffect(() => {
+    // Re-fetch user-scoped insights/wishlist cleanly if auth state changes after mount
+    if (!metaLoadedRef.current) return;
+    Promise.all([
+      apiFetch<HomeInsightsResponse>('/events/home-insights').catch(() => null),
+      user
+        ? apiFetch<{ wishlistIds: string[] }>('/users/wishlist').catch(() => ({ wishlistIds: [] }))
+        : Promise.resolve({ wishlistIds: [] }),
+    ]).then(([insightsRes, wishRes]) => {
+      if (insightsRes) setInsights(insightsRes);
+      setWishlistIds(wishRes.wishlistIds);
+    });
+  }, [user?.id]);
+
+  const trackClick = (event: EventDoc, bannerSlot: string) => {
+    apiFetch('/events/track', {
+      method: 'POST',
+      body: JSON.stringify({
+        stage: 'BANNER_CLICK',
+        eventId: event._id,
+        city: event.city,
+        category: event.category,
+        bannerSlot,
+      }),
+    }).catch(() => {});
+  };
+
   const {
     carouselPool,
+    isThinCity,
+    personalized,
     upcoming: upcomingRail,
     weekendOrTrending: trendingRail,
     under499: under499Rail,
-  } = buildHomeDiscoverySections({
-    city,
-    cityEvents,
-    allEvents,
-    minRailSize: 3,
-  });
-  const activeSlide = carouselPool[slideIdx % Math.max(carouselPool.length, 1)];
-
-  useEffect(() => {
-    if (carouselPool.length <= 1 || carouselPaused) return;
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return;
-    }
-    const timer = setInterval(() => {
-      setSlideIdx((i) => (i + 1) % carouselPool.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [carouselPool.length, carouselPaused]);
+    dateNightOrFamily: dateFamilyRail,
+  } = useMemo(
+    () =>
+      buildHomeDiscoverySections({
+        city,
+        cityEvents,
+        allEvents,
+        velocity7d: insights?.velocity7d,
+        personalizedReasons: insights?.personalization.reasonsByEventId,
+        isPersonalized: Boolean(user && insights?.personalization.isPersonalized),
+        minRailSize: 3,
+      }),
+    [city, cityEvents, allEvents, insights, user?.id]
+  );
 
   const handleToggleWishlist = async (eventId: string) => {
     if (!user) {
@@ -123,256 +199,85 @@ export function HomePage() {
   };
 
   const submitSearch = (qOverride?: string) => {
-    const term = (qOverride ?? searchText).trim();
-    if (term) recordRecentSearch(term);
-    setCity(searchCity);
+    const raw = (qOverride ?? searchText).trim();
+    const parsed = parseNaturalSearchQuery(raw);
+    const effectiveCity = parsed.city || searchCity || city;
+    if (effectiveCity && effectiveCity !== city) {
+      setCity(effectiveCity, { manual: true });
+    }
+
+    if (parsed.hasStructuredIntent) {
+      const qs = new URLSearchParams();
+      qs.set('city', effectiveCity || 'All');
+      if (parsed.category) qs.set('category', parsed.category);
+      if (parsed.mood) qs.set('mood', parsed.mood);
+      if (parsed.freeOnly) qs.set('freeOnly', 'true');
+      if (parsed.priceMax !== undefined) {
+        qs.set('priceMax', String(parsed.priceMax));
+        if (parsed.priceMaxStrict) qs.set('priceMaxStrict', 'true');
+      }
+      if (parsed.timeBucket || searchDate) {
+        qs.set('timeBucket', parsed.timeBucket || searchDate);
+      }
+      if (parsed.cleanKeyword) qs.set('q', parsed.cleanKeyword);
+      navigate(`/explore?${qs.toString()}`);
+      return;
+    }
+
     const params = new URLSearchParams();
-    if (term) params.set('q', term);
-    params.set('city', searchCity);
+    if (raw) params.set('q', raw);
+    params.set('city', effectiveCity || 'All');
     if (searchDate) params.set('timeBucket', searchDate);
     navigate(`/search?${params.toString()}`);
   };
 
-  const handleHeroSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    submitSearch();
+  const handleNearMeClick = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      navigate(`/map?city=${encodeURIComponent(city)}`);
+      return;
+    }
+    setNearMeState({ locating: true, message: '' });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setNearMeState({ locating: false, message: '' });
+        navigate(
+          `/map?city=All&lat=${pos.coords.latitude.toFixed(5)}&lng=${pos.coords.longitude.toFixed(5)}`
+        );
+      },
+      () => {
+        setNearMeState({
+          locating: false,
+          message: `Location permission needed for Near Me sorting. Showing ${city} venues on the map instead.`,
+        });
+      },
+      { enableHighAccuracy: false, timeout: 7000 }
+    );
   };
 
   const activeCategories = metaCategories.filter((c) => c.count > 0);
   const comingSoonCategories = metaCategories.filter((c) => c.count === 0);
+  const activeCities = metaCities.filter((c) => c.eventCount > 0);
+  const comingSoonCities = metaCities.filter((c) => c.eventCount === 0);
 
   return (
-    <div>
-      {/* HOME HERO SHELL — Navy gradient + atmospheric poster backdrop, single shadow scale, tabular counts */}
-      <section className="relative bg-gradient-to-br from-deep-navy via-navy-surface to-deep-navy text-card-surface overflow-hidden">
-        {activeSlide?.coverImage && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-cover bg-center opacity-15 blur-2xl scale-110 pointer-events-none"
-            style={{ backgroundImage: `url(${activeSlide.coverImage})` }}
-          />
-        )}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-deep-navy/95 via-navy-surface/85 to-purple-deep/45 pointer-events-none"
-        />
-        <div className="relative z-10 max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-2xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-center">
-          {/* Left Hero Search & Mood Discovery */}
-          <div className="lg:col-span-7 flex flex-col gap-md">
-            <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-card-surface/10 text-purple-light font-label text-label-sm uppercase w-fit min-h-[28px]">
-              <span className="material-symbols-outlined text-[16px] text-vibrant-orange" aria-hidden="true">
-                bolt
-              </span>
-              {loading ? (
-                <span className="inline-block w-36 h-3.5 rounded bg-card-surface/20 animate-pulse" />
-              ) : (
-                `${cityEvents.length} Live Event${cityEvents.length === 1 ? '' : 's'} in ${
-                  city === 'All' ? 'India' : city
-                }`
-              )}
-            </span>
-
-            <div>
-              <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-card-surface">
-                Discover. Book. Experience.
-              </h1>
-              <p className="font-body text-body-lg text-purple-light max-w-xl mt-xs">
-                Concerts, comedy, food festivals, sports and workshops happening near you with
-                verified organizers and instant QR entry passes.
-              </p>
-            </div>
-
-            {/* WHITE SEARCH CARD — zero-truncation 2-row compact bar */}
-            <form
-              onSubmit={handleHeroSearch}
-              className="bg-card-surface text-main-text rounded-lg p-sm shadow-lg flex flex-col gap-xs"
-            >
-              <div className="flex items-center gap-xs px-xs h-[46px] border-b border-border-line min-w-0">
-                <span className="material-symbols-outlined text-[20px] text-muted-text shrink-0" aria-hidden="true">
-                  search
-                </span>
-                <SearchAutocompleteInput
-                  value={searchText}
-                  onChange={setSearchText}
-                  city={searchCity}
-                  placeholder="Search Anirudh, comedy, food..."
-                  onPickQuery={(term) => submitSearch(term)}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-xs items-center">
-                <div className="sm:col-span-4 flex items-center gap-xs px-xs h-[44px] sm:border-r border-border-line">
-                  <span className="material-symbols-outlined text-[20px] text-electric-purple shrink-0" aria-hidden="true">
-                    location_on
-                  </span>
-                  <select
-                    aria-label="City"
-                    value={searchCity}
-                    onChange={(e) => setSearchCity(e.target.value)}
-                    className="w-full border-0 bg-transparent font-label text-label-md text-main-text focus:outline-none p-0"
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c === 'All' ? 'All Cities' : c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="sm:col-span-5 flex items-center gap-xs px-xs h-[44px]">
-                  <span className="material-symbols-outlined text-[20px] text-muted-text shrink-0" aria-hidden="true">
-                    calendar_today
-                  </span>
-                  <select
-                    aria-label="Date"
-                    value={searchDate}
-                    onChange={(e) => setSearchDate(e.target.value)}
-                    className="w-full border-0 bg-transparent font-label text-label-md text-main-text focus:outline-none p-0"
-                  >
-                    <option value="THIS_WEEKEND">This Weekend</option>
-                    <option value="TODAY">Tonight / Today</option>
-                    <option value="TOMORROW">Tomorrow</option>
-                    <option value="THIS_MONTH">This Month</option>
-                    <option value="">Any Date</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-3">
-                  <button
-                    type="submit"
-                    className="w-full min-h-[44px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
-                  >
-                    Search
-                  </button>
-                </div>
-              </div>
-            </form>
-
-            {/* QUICK MOOD CHIPS */}
-            <div className="flex flex-wrap items-center gap-xs">
-              <span className="font-label text-label-sm uppercase text-purple-light mr-xs">
-                Quick moods:
-              </span>
-              {MOOD_CHIPS.map((m) => (
-                <Link
-                  key={m.label}
-                  to={`/explore?city=${encodeURIComponent(city)}&${m.query}`}
-                  className="min-h-[40px] px-sm rounded-full bg-card-surface/15 text-card-surface font-label text-label-md inline-flex items-center hover:bg-card-surface/25 transition"
-                >
-                  {m.label}
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          {/* Right Hero: Featured Event Visual Carousel */}
-          <div
-            className="lg:col-span-5"
-            onMouseEnter={() => setCarouselPaused(true)}
-            onMouseLeave={() => setCarouselPaused(false)}
-          >
-            {loading ? (
-              <div className="aspect-[16/10] rounded-xl bg-navy-surface border border-card-surface/15 animate-pulse" />
-            ) : activeSlide ? (
-              <div className="bg-navy-surface/95 border border-card-surface/15 rounded-xl overflow-hidden shadow-2xl">
-                <div className="relative">
-                  <EventImage
-                    key={activeSlide._id}
-                    src={activeSlide.coverImage}
-                    alt={activeSlide.title}
-                    category={activeSlide.category}
-                    eager
-                    imgClassName="eg-hero-zoom"
-                    sizes="(min-width: 1024px) 42vw, 100vw"
-                  />
-                  <div className="absolute top-sm left-sm flex items-center gap-xs">
-                    <span className="px-sm py-micro rounded-full bg-electric-purple text-card-surface font-label text-label-sm uppercase shadow">
-                      {activeSlide.featured ? 'Featured' : activeSlide.category}
-                    </span>
-                  </div>
-                  {carouselPool.length > 1 && (
-                    <div className="absolute top-sm right-sm flex items-center gap-micro">
-                      <button
-                        type="button"
-                        aria-label="Previous featured event"
-                        onClick={() =>
-                          setSlideIdx((i) => (i - 1 + carouselPool.length) % carouselPool.length)
-                        }
-                        className="w-9 h-9 rounded-full bg-deep-navy/85 text-card-surface hover:bg-electric-purple inline-flex items-center justify-center transition"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">chevron_left</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Next featured event"
-                        onClick={() => setSlideIdx((i) => (i + 1) % carouselPool.length)}
-                        className="w-9 h-9 rounded-full bg-deep-navy/85 text-card-surface hover:bg-electric-purple inline-flex items-center justify-center transition"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-md flex flex-col gap-xs">
-                  <div className="flex items-center justify-between gap-xs">
-                    <span className="font-label text-label-sm uppercase text-purple-light truncate">
-                      {activeSlide.dateDisplay} • {activeSlide.city}
-                    </span>
-                    {carouselPool.length > 1 && (
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {carouselPool.map((item, idx) => (
-                          <button
-                            key={item._id}
-                            type="button"
-                            aria-label={`View featured slide ${idx + 1}: ${item.title}`}
-                            onClick={() => setSlideIdx(idx)}
-                            className={`h-2 rounded-full transition-all ${
-                              idx === slideIdx % carouselPool.length
-                                ? 'w-5 bg-card-surface'
-                                : 'w-2 bg-card-surface/35'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <Link
-                    to={`/events/${activeSlide.slug}`}
-                    className="font-headline text-title-md text-card-surface hover:text-purple-light transition line-clamp-1"
-                  >
-                    {activeSlide.title}
-                  </Link>
-                  <p className="font-body text-label-md text-purple-light truncate">
-                    {activeSlide.venueName}, {activeSlide.city}
-                  </p>
-
-                  <div className="pt-xs flex items-center justify-between gap-sm">
-                    <div>
-                      <span className="font-price text-title-md text-card-surface tabular-nums block">
-                        {(activeSlide.minAllInPriceInr ?? activeSlide.minPriceInr) === 0
-                          ? 'Free Entry'
-                          : `From ${formatInr(activeSlide.minAllInPriceInr ?? activeSlide.minPriceInr)}`}
-                      </span>
-                      {(activeSlide.minAllInPriceInr ?? activeSlide.minPriceInr) > 0 && (
-                        <span className="font-label text-label-sm text-purple-light/85">
-                          incl. fees &amp; GST
-                        </span>
-                      )}
-                    </div>
-                    <Link
-                      to={`/events/${activeSlide.slug}`}
-                      className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center hover:brightness-95 transition shrink-0"
-                    >
-                      {(activeSlide.minAllInPriceInr ?? activeSlide.minPriceInr) === 0
-                        ? 'Book Free Pass'
-                        : 'Book Tickets'}
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </section>
+    <div className="eg-page-enter" data-home-loaded={loading ? 'false' : 'true'}>
+      {/* FULL-BLEED CINEMATIC HERO + NATURAL SEARCH + ACCESSIBLE CAROUSEL */}
+      <HomeHeroSection
+        city={city}
+        cityEventsCount={cityEvents.length}
+        carouselPool={carouselPool}
+        loading={loading}
+        searchText={searchText}
+        onSearchTextChange={setSearchText}
+        searchCity={searchCity}
+        onSearchCityChange={setSearchCity}
+        searchDate={searchDate}
+        onSearchDateChange={setSearchDate}
+        onSearchSubmit={submitSearch}
+        onNearMeClick={handleNearMeClick}
+        nearMeState={nearMeState}
+        onTrackHeroClick={(ev) => trackClick(ev, 'hero-carousel')}
+      />
 
       {/* PROVABLE TRUST STRIP */}
       <section className="bg-card-surface border-b border-border-line">
@@ -415,7 +320,54 @@ export function HomePage() {
       <div className="max-w-container-max mx-auto px-sm md:px-md flex flex-col gap-xl pt-xl">
         {error && <ErrorRetry message={error} onRetry={loadData} />}
 
-        {/* SECTION 1: UPCOMING IN SELECTED CITY OR HONEST CROSS-CITY RESCUE */}
+        {/* INTERACTIVE WEEKEND QUICK FINDER */}
+        {!loading && allEvents.length > 0 && (
+          <WeekendQuickFinderStrip city={city} allEvents={allEvents} />
+        )}
+
+        {/* THIN-CITY RESCUE + SAVED SEARCH ALERT WHEN CITY HAS 0 OR 1 EVENT (FEATURED IN HERO ABOVE) */}
+        {!loading && isThinCity && (
+          <ThinCityAlertCard
+            city={city}
+            userEmail={user?.email}
+            sameCityCount={cityEvents.length}
+          />
+        )}
+
+        {/* PERSONALIZED RAIL — STRICTLY FOR LOGGED-IN USERS WITH REAL SIGNALS (CITY / INTERESTS / WISHLIST) */}
+        {user && personalized.items.length > 0 && (
+          <section className="flex flex-col gap-md">
+            <div className="flex items-end justify-between gap-sm">
+              <div>
+                <h2 className="font-headline text-headline-lg text-main-text">
+                  Picked For Your Interests
+                </h2>
+                <p className="font-body text-body-md text-secondary-text">
+                  {insights?.personalization.interests.length
+                    ? `Matched to your saved interests (${insights.personalization.interests.join(', ')}) and city preferences`
+                    : `Based on your city preference (${insights?.personalization.userCity || city}) and saved shows`}
+                </p>
+              </div>
+              <Link to="/profile" className="font-label text-label-lg text-electric-purple hover:underline shrink-0">
+                Tune interests →
+              </Link>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md items-stretch">
+              {personalized.items.map((ev) => (
+                <EventCard
+                  key={ev._id}
+                  event={ev}
+                  wishlisted={wishlistIds.includes(ev._id)}
+                  onToggleWishlist={handleToggleWishlist}
+                  onCardClick={() => trackClick(ev, 'home-personalized')}
+                  reasonText={personalized.reasons[ev._id]}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* SECTION 1: UPCOMING IN CITY (OR LABELLED NEARBY CITIES RESCUE) */}
         <section className="flex flex-col gap-md">
           <div className="flex items-end justify-between gap-sm">
             <div>
@@ -423,17 +375,17 @@ export function HomePage() {
                 {city === 'All'
                   ? 'Upcoming Across India'
                   : upcomingRail.isCrossCity
-                    ? `Upcoming in ${city} & Across India`
+                    ? `Live Nearby & Beyond ${city}`
                     : `Upcoming in ${city}`}
               </h2>
-              <p className="font-body text-body-md text-muted-text">
-                {cityEvents.length > 0 && upcomingRail.isCrossCity
-                  ? `${cityEvents.length} verified upcoming show${cityEvents.length === 1 ? '' : 's'} in ${city} plus curated picks across nearby cities`
-                  : cityEvents.length > 0
-                    ? `${cityEvents.length} verified upcoming show${cityEvents.length === 1 ? '' : 's'} ready for instant booking`
-                    : upcomingRail.items.length > 0
-                      ? `No upcoming shows left in ${city} beyond the hero spotlight — showing live shows across India`
-                      : 'Curated live shows happening across India'}
+              <p className="font-body text-body-md text-secondary-text">
+                {cityEvents.length === 1 && upcomingRail.isCrossCity
+                  ? `${city}'s live show is spotlighted in the hero above — here are verified shows happening in other Indian cities`
+                  : cityEvents.length > 0 && upcomingRail.isCrossCity
+                    ? `Remaining ${city} shows paired with curated events from nearby Indian hubs (hero spotlight excluded)`
+                    : cityEvents.length > 0
+                      ? `${cityEvents.length} verified upcoming show${cityEvents.length === 1 ? '' : 's'} ready for instant booking`
+                      : `Curated live shows happening across India`}
               </p>
             </div>
             <Link
@@ -466,208 +418,226 @@ export function HomePage() {
                   event={ev}
                   wishlisted={wishlistIds.includes(ev._id)}
                   onToggleWishlist={handleToggleWishlist}
+                  onCardClick={() => trackClick(ev, 'home-upcoming')}
+                  reasonText={
+                    city !== 'All' && ev.city !== city ? `In nearby hub ${ev.city}` : undefined
+                  }
                 />
               ))}
             </div>
           )}
         </section>
 
-        {/* SECTION 2: CATEGORIES WITH REAL COUNTS */}
-        {metaCategories.length > 0 && (
-          <section className="flex flex-col gap-md">
-            <div className="flex items-end justify-between">
-              <div>
-                <h2 className="font-headline text-headline-lg text-main-text">Browse Categories</h2>
-                <p className="font-body text-body-md text-muted-text">
-                  Live catalogue counts across India
-                </p>
-              </div>
-              <Link to="/categories" className="font-label text-label-lg text-electric-purple hover:underline">
-                All categories →
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-sm">
-              {activeCategories.slice(0, 6).map((cat) => {
-                const meta = CATEGORY_ICON[cat.name] || { icon: 'event', desc: 'Live experiences' };
-                return (
-                  <Link
-                    key={cat.name}
-                    to={`/explore?category=${encodeURIComponent(cat.name)}&city=${encodeURIComponent(city)}`}
-                    className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-xs hover:border-electric-purple/40 hover:-translate-y-0.5 transition-all shadow-md"
-                  >
-                    <div className="flex items-center justify-between gap-xs">
-                      <span className="w-10 h-10 rounded-md bg-purple-light text-electric-purple inline-flex items-center justify-center">
-                        <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                          {meta.icon}
-                        </span>
-                      </span>
-                      <span className="px-xs py-micro rounded-full bg-page-bg font-label text-label-sm text-main-text tabular-nums">
-                        {cat.count} live
-                      </span>
-                    </div>
-                    <span className="font-title text-title-md text-main-text">{cat.name}</span>
-                    <span className="font-body text-label-md text-muted-text">{meta.desc}</span>
-                  </Link>
-                );
-              })}
-              {activeCategories.length < 6 &&
-                comingSoonCategories.slice(0, 6 - activeCategories.length).map((cat) => {
-                  const meta = CATEGORY_ICON[cat.name] || { icon: 'event', desc: 'Launching soon' };
-                  return (
-                    <div
-                      key={cat.name}
-                      className="bg-card-surface/70 border border-dashed border-border-line rounded-lg p-md flex flex-col gap-xs opacity-75"
-                    >
-                      <div className="flex items-center justify-between gap-xs">
-                        <span className="w-10 h-10 rounded-md bg-page-bg text-muted-text inline-flex items-center justify-center">
-                          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                            {meta.icon}
-                          </span>
-                        </span>
-                        <span className="px-xs py-micro rounded-full bg-page-bg font-label text-label-sm text-muted-text">
-                          Coming soon
-                        </span>
-                      </div>
-                      <span className="font-title text-title-md text-main-text">{cat.name}</span>
-                      <span className="font-body text-label-md text-muted-text">{meta.desc}</span>
-                    </div>
-                  );
-                })}
-            </div>
-          </section>
-        )}
-
-        {/* SECTION 3: WEEKEND & TRENDING PICKS (HIDDEN WHEN THIN <3, CROSS-CITY LABELLED) */}
+        {/* SECTION 2: TRENDING (REAL 7-DAY VELOCITY, LABELLED) */}
         {trendingRail.items.length > 0 && (
           <section className="flex flex-col gap-md">
             <div className="flex items-end justify-between gap-sm">
               <div>
                 <h2 className="font-headline text-headline-lg text-main-text">
                   {trendingRail.isCrossCity
-                    ? 'Trending Across India & Weekend Highlights'
-                    : 'Trending & Weekend Highlights'}
+                    ? 'Trending Across India'
+                    : `Trending in ${city}`}
                 </h2>
-                <p className="font-body text-body-md text-muted-text">
+                <p className="font-body text-body-md text-secondary-text">
                   {trendingRail.isCrossCity
-                    ? 'Popular live shows across Indian cities (hero spotlight excluded)'
-                    : 'More popular live shows in your city'}
+                    ? 'Ranked by 7-day booking & page view activity across Indian cities (zero duplicates)'
+                    : 'Ranked by recent 7-day activity in your city'}
                 </p>
               </div>
               <Link to="/map" className="font-label text-label-lg text-electric-purple hover:underline shrink-0">
-                Explore Interactive Map →
+                Explore Map →
               </Link>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md items-stretch">
               {trendingRail.items.map((ev) => (
                 <EventCard
                   key={ev._id}
                   event={ev}
                   wishlisted={wishlistIds.includes(ev._id)}
                   onToggleWishlist={handleToggleWishlist}
+                  onCardClick={() => trackClick(ev, 'home-trending')}
+                  reasonText={insights?.velocity7d?.[ev._id]?.label}
                 />
               ))}
             </div>
           </section>
         )}
 
-        {/* SECTION 4: UNDER ₹499 & FREE EXPERIENCES (HIDDEN WHEN THIN <3, STRICTLY NON-DUPLICATE) */}
-        {under499Rail.items.length > 0 && (
+        {/* SECTION 3: UNDER ₹499 & FREE / DATE NIGHT & FAMILY COLLECTIONS */}
+        {(under499Rail.items.length > 0 || dateFamilyRail.items.length > 0) && (
+          <section className="flex flex-col gap-lg">
+            {under499Rail.items.length > 0 && (
+              <div className="flex flex-col gap-md">
+                <div className="flex items-end justify-between gap-sm">
+                  <div>
+                    <h2 className="font-headline text-headline-lg text-main-text">
+                      {under499Rail.isCrossCity
+                        ? 'Under ₹499 & Free Picks Across India'
+                        : 'Under ₹499 & Free Picks'}
+                    </h2>
+                    <p className="font-body text-body-md text-secondary-text">
+                      Community meetups, screenings &amp; shows starting under ₹499 base price
+                    </p>
+                  </div>
+                  <Link
+                    to="/explore?priceMax=499&priceMaxStrict=true&city=All"
+                    className="font-label text-label-lg text-electric-purple hover:underline shrink-0"
+                  >
+                    See all under ₹499 →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md items-stretch">
+                  {under499Rail.items.map((ev) => (
+                    <EventCard
+                      key={ev._id}
+                      event={ev}
+                      wishlisted={wishlistIds.includes(ev._id)}
+                      onToggleWishlist={handleToggleWishlist}
+                      onCardClick={() => trackClick(ev, 'home-under499')}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {dateFamilyRail.items.length > 0 && (
+              <div className="flex flex-col gap-md">
+                <div className="flex items-end justify-between gap-sm">
+                  <div>
+                    <h2 className="font-headline text-headline-lg text-main-text">
+                      Date Night &amp; Family Collections
+                    </h2>
+                    <p className="font-body text-body-md text-secondary-text">
+                      Acoustic sets, Sufi nights, comedy clubs &amp; weekend workshops
+                    </p>
+                  </div>
+                  <Link
+                    to="/explore?mood=Date+Night&city=All"
+                    className="font-label text-label-lg text-electric-purple hover:underline shrink-0"
+                  >
+                    Browse mood collections →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md items-stretch">
+                  {dateFamilyRail.items.map((ev) => (
+                    <EventCard
+                      key={ev._id}
+                      event={ev}
+                      wishlisted={wishlistIds.includes(ev._id)}
+                      onToggleWishlist={handleToggleWishlist}
+                      onCardClick={() => trackClick(ev, 'home-date-family')}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* SECTION 4: VERIFIED ORGANIZERS SPOTLIGHT (TRUST PASSPORT MINI) */}
+        {insights?.verifiedOrganizers && insights.verifiedOrganizers.length > 0 && (
+          <VerifiedOrganizersSpotlight organizers={insights.verifiedOrganizers} />
+        )}
+
+        {/* SECTION 5: EXPLORE CITIES VISUAL ACCENT TILES */}
+        {activeCities.length > 0 && (
+          <section className="flex flex-col gap-md">
+            <div className="flex items-end justify-between gap-sm">
+              <div>
+                <h2 className="font-headline text-headline-lg text-main-text">Explore Cities</h2>
+                <p className="font-body text-body-md text-secondary-text">
+                  Jump directly to live calendars across active hubs
+                </p>
+              </div>
+              {comingSoonCities.length > 0 && (
+                <span className="font-label text-label-sm text-secondary-text">
+                  Expanding next: {comingSoonCities.map((c) => c.name).join(', ')}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-sm">
+              {activeCities.map((ct) => (
+                <CityTile
+                  key={ct.name}
+                  name={ct.name}
+                  eventCount={ct.eventCount}
+                  selected={city === ct.name}
+                  onClick={() => {
+                    setCity(ct.name, { manual: true });
+                    navigate(`/explore?city=${encodeURIComponent(ct.name)}`);
+                  }}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* SECTION 6: VISUAL 4:5 CATEGORIES WITH HIDDEN 0-EVENT DISCLOSURE */}
+        {metaCategories.length > 0 && (
           <section className="flex flex-col gap-md">
             <div className="flex items-end justify-between gap-sm">
               <div>
                 <h2 className="font-headline text-headline-lg text-main-text">
-                  {under499Rail.isCrossCity
-                    ? 'Under ₹499 & Free Picks Across India'
-                    : 'Under ₹499 & Free Picks'}
+                  Explore by Category
                 </h2>
-                <p className="font-body text-body-md text-muted-text">
-                  Workshops, tech summits &amp; community experiences under ₹499 base price
+                <p className="font-body text-body-md text-secondary-text">
+                  Visual experience guides with live inventory counts across India
                 </p>
               </div>
-              <Link
-                to="/explore?priceMax=499&priceMaxStrict=true&city=All"
-                className="font-label text-label-lg text-electric-purple hover:underline shrink-0"
-              >
-                See all under ₹499 →
+              <Link to="/categories" className="font-label text-label-lg text-electric-purple hover:underline shrink-0">
+                All categories →
               </Link>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md">
-              {under499Rail.items.map((ev) => (
-                <EventCard
-                  key={ev._id}
-                  event={ev}
-                  wishlisted={wishlistIds.includes(ev._id)}
-                  onToggleWishlist={handleToggleWishlist}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-sm">
+              {activeCategories.slice(0, 6).map((cat) => (
+                <CategoryTile
+                  key={cat.name}
+                  name={cat.name}
+                  description={CATEGORY_DESCRIPTIONS[cat.name] || 'Live curated experiences'}
+                  count={cat.count}
+                  to={`/explore?category=${encodeURIComponent(cat.name)}&city=${encodeURIComponent(city)}`}
                 />
               ))}
             </div>
-          </section>
-        )}
 
-        {/* SECTION 5: CITIES ACROSS INDIA (REAL COUNTS) */}
-        {metaCities.length > 0 && (
-          <section className="flex flex-col gap-md">
-            <div className="flex items-end justify-between">
-              <div>
-                <h2 className="font-headline text-headline-lg text-main-text">Explore Cities</h2>
-                <p className="font-body text-body-md text-muted-text">
-                  Switch cities to see live shows near each hub
-                </p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-sm">
-              {metaCities.map((ct) => (
+            {comingSoonCategories.length > 0 && (
+              <div className="pt-xs">
                 <button
-                  key={ct.name}
                   type="button"
-                  onClick={() => {
-                    setCity(ct.name);
-                    navigate(`/explore?city=${encodeURIComponent(ct.name)}`);
-                  }}
-                  className={`p-md rounded-lg border text-left transition flex flex-col gap-micro ${
-                    city === ct.name
-                      ? 'bg-deep-navy text-card-surface border-electric-purple'
-                      : 'bg-card-surface text-main-text border-border-line hover:border-electric-purple/50'
-                  }`}
+                  onClick={() => setShowLaunchingSoon((v) => !v)}
+                  aria-expanded={showLaunchingSoon}
+                  className="min-h-[44px] px-md rounded-md border border-border-line bg-card-surface text-secondary-text font-label text-label-md inline-flex items-center gap-xs hover:border-electric-purple transition"
                 >
-                  <span className="font-title text-title-md">{ct.name}</span>
-                  <span
-                    className={`font-label text-label-sm tabular-nums ${
-                      city === ct.name ? 'text-purple-light' : 'text-muted-text'
-                    }`}
-                  >
-                    {ct.eventCount === 0
-                      ? 'Coming soon'
-                      : `${ct.eventCount} live event${ct.eventCount === 1 ? '' : 's'}`}
+                  <span>
+                    {showLaunchingSoon ? 'Hide' : 'Show'} launching-soon categories (
+                    {comingSoonCategories.length})
+                  </span>
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {showLaunchingSoon ? 'expand_less' : 'expand_more'}
                   </span>
                 </button>
-              ))}
-            </div>
+                {showLaunchingSoon && (
+                  <div className="mt-sm grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-sm">
+                    {comingSoonCategories.map((cat) => (
+                      <CategoryTile
+                        key={cat.name}
+                        name={cat.name}
+                        description="Coming soon in this city"
+                        count={0}
+                        to="/categories"
+                        disabled
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         )}
 
-        {/* SECTION 6: ORGANIZER ACQUISITION CTA */}
-        <section className="rounded-xl bg-deep-navy text-card-surface border border-navy-surface p-lg md:p-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-md">
-          <div className="max-w-xl flex flex-col gap-xs">
-            <span className="px-sm py-micro rounded-full bg-electric-purple/25 text-purple-light font-label text-label-sm uppercase w-fit">
-              Event Ghuru Organizer Studio
-            </span>
-            <h2 className="font-headline text-headline-lg text-card-surface">
-              Hosting a concert, comedy show, or workshop?
-            </h2>
-            <p className="font-body text-body-md text-purple-light">
-              Launch tickets in minutes with KYC verification, QR check-in scanning, and GST-ready
-              payouts via Razorpay.
-            </p>
-          </div>
-          <Link
-            to="/for-organizers"
-            className="min-h-[48px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg inline-flex items-center gap-xs hover:brightness-110 transition shrink-0"
-          >
-            Host Your Event →
-          </Link>
-        </section>
+        {/* SECTION 7: BUILT-ONLY NO-SURPRISE GUARANTEES & TRANSPARENT ORGANIZER STUDIO CTA */}
+        <HomeValuePropsSection commissionPercent={commissionPercent} />
       </div>
     </div>
   );

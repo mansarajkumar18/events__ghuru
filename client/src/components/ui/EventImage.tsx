@@ -124,6 +124,7 @@ export function EventImage({
           alt={alt}
           sizes={sizes}
           loading={eager ? 'eager' : 'lazy'}
+          fetchPriority={eager ? 'high' : 'auto'}
           decoding="async"
           onLoad={() => setLoaded(true)}
           onError={handleError}

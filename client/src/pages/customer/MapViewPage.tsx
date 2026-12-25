@@ -68,7 +68,13 @@ export function MapViewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() => {
+    const rawLat = params.get('lat');
+    const rawLng = params.get('lng');
+    const lat = rawLat ? Number(rawLat) : NaN;
+    const lng = rawLng ? Number(rawLng) : NaN;
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  });
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [radiusKm, setRadiusKm] = useState('');

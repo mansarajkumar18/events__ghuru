@@ -16,9 +16,16 @@ export function CityProvider({ children }: { children: React.ReactNode }) {
   const [hasManualCity, setHasManualCity] = useState<boolean>(() =>
     Boolean(localStorage.getItem('eg_city_manual'))
   );
-  const [city, setCityState] = useState<string>(
-    () => localStorage.getItem('eg_city') || 'Chennai'
-  );
+  const [city, setCityState] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const urlCity = new URLSearchParams(window.location.search).get('city');
+      if (urlCity && CITIES.includes(urlCity)) {
+        localStorage.setItem('eg_city', urlCity);
+        return urlCity;
+      }
+    }
+    return localStorage.getItem('eg_city') || 'Chennai';
+  });
 
   useEffect(() => {
     const urlCity = new URLSearchParams(window.location.search).get('city');

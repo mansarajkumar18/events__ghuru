@@ -10,6 +10,8 @@ import {
   shouldExcludeDemoData,
 } from '../services/catalogDefinition.js';
 import { deriveAnonymousVisitorId, recordFunnelEvent } from '../services/funnelService.js';
+import { buildHomeInsights } from '../services/homeInsightsService.js';
+import { parseNaturalSearchQuery } from '../utils/searchParser.js';
 
 const router = Router();
 
@@ -266,6 +268,65 @@ router.get('/meta', async (req, res, next) => {
   }
 });
 
+router.get('/home-insights', optionalAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const insights = await buildHomeInsights({
+      userId: req.user?.id ?? null,
+      excludeDemoOverride: req.query.excludeDemo,
+      includeDemoOverride: req.query.includeDemo,
+    });
+    // Public snapshot is cached in-memory server-side; prevent stale guest responses after login/logout
+    res.set('Cache-Control', 'no-store');
+    res.set('Vary', 'Authorization');
+    res.json(insights);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/alerts', optionalAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const email = String(req.body?.email || req.user?.email || '')
+      .trim()
+      .toLowerCase();
+    const alertCity = req.body?.city ? String(req.body.city).trim() : 'All';
+    const category = req.body?.category ? String(req.body.category).trim() : null;
+    const mood = req.body?.mood ? String(req.body.mood).trim() : null;
+    const queryText = req.body?.queryText ? String(req.body.queryText).trim().slice(0, 120) : null;
+    const rawMax = req.body?.maxPriceInr !== undefined && req.body?.maxPriceInr !== '' ? Number(req.body.maxPriceInr) : null;
+    const maxPriceInr = rawMax !== null && Number.isFinite(rawMax) && rawMax >= 0 ? Math.round(rawMax) : null;
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Valid email address is required for event alerts' });
+      return;
+    }
+
+    const alert = await prisma.savedSearchAlert.create({
+      data: {
+        userId: req.user?.id ?? null,
+        email,
+        city: alertCity,
+        category,
+        mood,
+        queryText,
+        maxPriceInr,
+      },
+    });
+
+    res.status(201).json({
+      saved: true,
+      alert: {
+        id: alert.id,
+        city: alert.city,
+        category: alert.category,
+        mood: alert.mood,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 function xmlEscape(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -393,12 +454,30 @@ router.get('/suggestions', async (req, res, next) => {
     }
 
     const qLower = qRaw.toLowerCase();
+    const parsedIntent = parseNaturalSearchQuery(qRaw);
     let matched = candidates.filter((e) =>
       `${e.title} ${e.category} ${e.venueName} ${e.neighborhood} ${e.city} ${e.organizerName}`
         .toLowerCase()
         .includes(qLower)
     );
     let typoCorrected = false;
+    if (matched.length === 0 && parsedIntent.hasStructuredIntent) {
+      matched = candidates.filter((e) => {
+        if (parsedIntent.city && e.city !== parsedIntent.city) return false;
+        if (parsedIntent.category && e.category !== parsedIntent.category) return false;
+        if (parsedIntent.freeOnly && e.minPriceInr > 0) return false;
+        if (parsedIntent.priceMax !== undefined) {
+          if (parsedIntent.priceMaxStrict ? e.minPriceInr >= parsedIntent.priceMax : e.minPriceInr > parsedIntent.priceMax) {
+            return false;
+          }
+        }
+        if (parsedIntent.cleanKeyword) {
+          const hay = `${e.title} ${e.venueName} ${e.neighborhood} ${e.organizerName}`.toLowerCase();
+          return hay.includes(parsedIntent.cleanKeyword.toLowerCase());
+        }
+        return true;
+      });
+    }
     if (matched.length === 0 && qRaw.length >= 3) {
       matched = candidates.filter((e) => matchesFuzzyQuery(e, qRaw));
       typoCorrected = matched.length > 0;
@@ -417,6 +496,7 @@ router.get('/suggestions', async (req, res, next) => {
       categories,
       trending,
       typoCorrected,
+      parsedIntent: parsedIntent.hasStructuredIntent ? parsedIntent : null,
     });
   } catch (err) {
     next(err);
@@ -567,6 +647,38 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
       if (fuzzy.length > 0) {
         rawEvents = fuzzy;
         typoCorrectedFrom = qStr;
+      } else {
+        const parsed = parseNaturalSearchQuery(qStr);
+        if (parsed.hasStructuredIntent) {
+          const nlpWhere = buildLiveEventWhere({
+            now,
+            excludeDemo,
+            city: parsed.city || (city && city !== 'All' ? String(city) : undefined),
+            category: parsed.category || (category && category !== 'All' ? String(category) : undefined),
+          });
+          const nlpRows = await prisma.event.findMany({
+            where: nlpWhere,
+            orderBy,
+            take: 60,
+          });
+          const filteredNlp = nlpRows.filter((ev) => {
+            if (parsed.freeOnly && ev.minPriceInr > 0) return false;
+            if (parsed.priceMax !== undefined) {
+              if (parsed.priceMaxStrict ? ev.minPriceInr >= parsed.priceMax : ev.minPriceInr > parsed.priceMax) {
+                return false;
+              }
+            }
+            if (parsed.mood && !ev.moodTags.includes(parsed.mood)) return false;
+            if (parsed.cleanKeyword) {
+              const hay = `${ev.title} ${ev.subtitle} ${ev.venueName} ${ev.organizerName}`.toLowerCase();
+              if (!hay.includes(parsed.cleanKeyword.toLowerCase())) return false;
+            }
+            return true;
+          });
+          if (filteredNlp.length > 0) {
+            rawEvents = filteredNlp;
+          }
+        }
       }
     }
 

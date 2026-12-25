@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
+import { parseNaturalSearchQuery, type ParsedNaturalQuery } from '../../lib/naturalSearch';
 
 interface SuggestionEvent {
   id: string;
@@ -17,6 +18,7 @@ interface SuggestionsResponse {
   categories: string[];
   trending: Array<{ id: string; slug: string; title: string; category: string; city: string }>;
   typoCorrected?: boolean;
+  parsedIntent?: ParsedNaturalQuery | null;
 }
 
 const RECENT_KEY = 'eg_recent_searches';
@@ -87,10 +89,12 @@ export function SearchAutocompleteInput({
   }, []);
 
   const hasTyped = value.trim().length > 0;
+  const parsedPreview = useMemo(() => parseNaturalSearchQuery(value), [value]);
   const showPanel =
     open &&
     Boolean(
       (recent.length > 0 && !hasTyped) ||
+        parsedPreview.hasStructuredIntent ||
         (data && (data.suggestions.length > 0 || data.trending.length > 0 || data.categories.length > 0))
     );
 
@@ -115,6 +119,34 @@ export function SearchAutocompleteInput({
 
       {showPanel && (
         <div className="absolute left-0 right-0 top-[calc(100%+10px)] bg-card-surface text-main-text border border-border-line rounded-lg shadow-xl z-50 overflow-hidden max-h-[360px] overflow-y-auto">
+          {hasTyped && parsedPreview.hasStructuredIntent && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onPickQuery(value.trim());
+              }}
+              className="w-full text-left px-sm py-xs bg-purple-light/55 border-b border-border-line flex flex-wrap items-center justify-between gap-xs hover:bg-purple-light transition"
+            >
+              <span className="inline-flex flex-wrap items-center gap-micro">
+                <span className="material-symbols-outlined text-[16px] text-electric-purple" aria-hidden="true">
+                  auto_awesome
+                </span>
+                <span className="font-label text-label-sm uppercase text-purple-deep">
+                  Smart Search:
+                </span>
+                {parsedPreview.chips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="px-xs py-micro rounded-full bg-card-surface text-main-text border border-border-line font-label text-label-sm"
+                  >
+                    {chip}
+                  </span>
+                ))}
+              </span>
+              <span className="font-label text-label-sm text-purple-deep">Apply →</span>
+            </button>
+          )}
           {!hasTyped && recent.length > 0 && (
             <div className="p-xs border-b border-border-line">
               <div className="flex items-center justify-between px-xs py-micro">

@@ -11,6 +11,8 @@ interface EventCardProps {
   variant?: EventCardVariant;
   wishlisted?: boolean;
   onToggleWishlist?: (eventId: string) => void;
+  onCardClick?: () => void;
+  reasonText?: string | null;
   loading?: boolean;
 }
 
@@ -19,6 +21,8 @@ export function EventCard({
   variant = 'poster',
   wishlisted,
   onToggleWishlist,
+  onCardClick,
+  reasonText,
   loading = false,
 }: EventCardProps) {
   if (loading) {
@@ -53,6 +57,7 @@ export function EventCard({
   const ctaButton = isEnded ? (
     <Link
       to={`/events/${event.slug}`}
+      onClick={onCardClick}
       className="min-h-[44px] px-md rounded-md bg-page-bg border border-border-line text-secondary-text font-label text-label-lg inline-flex items-center justify-center shrink-0"
     >
       Ended
@@ -60,6 +65,7 @@ export function EventCard({
   ) : isSoldOut ? (
     <Link
       to={`/events/${event.slug}`}
+      onClick={onCardClick}
       className="min-h-[44px] px-md rounded-md bg-error/15 text-error font-label text-label-lg inline-flex items-center justify-center shrink-0"
     >
       Sold Out
@@ -67,6 +73,7 @@ export function EventCard({
   ) : (
     <Link
       to={`/events/${event.slug}`}
+      onClick={onCardClick}
       className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center justify-center hover:brightness-95 transition shrink-0"
     >
       Book
@@ -174,7 +181,7 @@ export function EventCard({
   return (
     <article className="group bg-card-surface border border-border-line rounded-lg overflow-hidden shadow-md eg-card-hover hover:border-electric-purple/40 flex flex-col">
       <div className="relative w-full overflow-hidden">
-        <Link to={`/events/${event.slug}`} className="block w-full">
+        <Link to={`/events/${event.slug}`} onClick={onCardClick} className="block w-full">
           <EventImage
             src={event.coverImage}
             alt={`${event.title} — ${event.venueName}, ${event.city}`}
@@ -222,11 +229,20 @@ export function EventCard({
           )}
         </div>
 
-        <Link to={`/events/${event.slug}`}>
+        <Link to={`/events/${event.slug}`} onClick={onCardClick}>
           <h3 className="font-title text-title-md text-main-text line-clamp-2 hover:text-electric-purple transition-colors">
             {event.title}
           </h3>
         </Link>
+
+        {reasonText && (
+          <span className="inline-flex items-center gap-micro px-xs py-micro rounded-sm bg-purple-light/70 text-purple-deep font-label text-label-sm w-fit">
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              auto_awesome
+            </span>
+            {reasonText}
+          </span>
+        )}
 
         <p className="font-body text-body-md text-secondary-text tabular-nums">{event.dateDisplay}</p>
         <p className="font-body text-body-md text-secondary-text truncate">
