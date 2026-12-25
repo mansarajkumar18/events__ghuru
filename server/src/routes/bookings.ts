@@ -1360,4 +1360,140 @@ router.post('/:bookingId/refund', authenticate, async (req: AuthRequest, res, ne
   }
 });
 
+/**
+ * Free ticket transfer: rotates qrPayload atomically so the previous QR code
+ * becomes permanently invalid at the gate scanner, updates holderName, and logs
+ * an in-app notification receipt. Blocks used, cancelled, or post-showtime tickets.
+ */
+router.post('/tickets/:ticketId/transfer', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const ticketId = String(req.params.ticketId);
+    const recipientName = String(req.body?.recipientName || '').trim();
+    const recipientEmail = String(req.body?.recipientEmail || '')
+      .trim()
+      .toLowerCase();
+
+    if (!recipientName || recipientName.length < 2) {
+      res.status(400).json({ error: 'Valid recipient name is required' });
+      return;
+    }
+    if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
+      res.status(400).json({ error: 'Valid recipient email is required' });
+      return;
+    }
+
+    const ticket = await prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: { booking: true },
+    });
+
+    if (!ticket || (ticket.booking.userId !== req.user!.id && req.user!.role !== 'ADMIN')) {
+      res.status(404).json({ error: 'Ticket not found' });
+      return;
+    }
+
+    if (ticket.status !== 'VALID' || ticket.checkedInAt) {
+      res.status(400).json({ error: 'Used or cancelled tickets cannot be transferred' });
+      return;
+    }
+
+    const event = await prisma.event.findUnique({
+      where: { id: ticket.booking.eventMongoId },
+      select: { startAt: true },
+    });
+    if (event?.startAt && new Date(event.startAt) <= new Date()) {
+      res.status(400).json({ error: 'Transfer window has closed because the event has started' });
+      return;
+    }
+
+    const oldQrPayload = ticket.qrPayload;
+    const newQrPayload = `EG-TR-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+
+    const updated = await prisma.ticket.update({
+      where: { id: ticket.id },
+      data: {
+        holderName: recipientName,
+        qrPayload: newQrPayload,
+      },
+    });
+
+    await prisma.notification.create({
+      data: {
+        userPgId: req.user!.id,
+        roleScope: 'USER',
+        type: 'BOOKING',
+        title: `Ticket Transferred: ${ticket.ticketCode}`,
+        message: `Pass for ${ticket.booking.eventTitle} transferred to ${recipientName} (${recipientEmail}). Previous QR code invalidated.`,
+        actionLabel: 'View Pass',
+        link: `/ticket/${ticket.booking.bookingCode}`,
+      },
+    });
+
+    res.json({
+      transferred: true,
+      ticket: updated,
+      previousQrInvalidated: oldQrPayload !== newQrPayload,
+      recipientName,
+      recipientEmail,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Itemized GST invoice snapshot matching detail -> cart -> checkout -> confirmation totals.
+ */
+router.get('/:bookingCode/invoice', async (req, res, next) => {
+  try {
+    const bookingCode = String(req.params.bookingCode);
+    const booking = await prisma.booking.findUnique({
+      where: { bookingCode },
+      include: { tickets: true, payments: true },
+    });
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found' });
+      return;
+    }
+    const event = await prisma.event.findUnique({
+      where: { id: booking.eventMongoId },
+      select: { refundPolicy: true, startAt: true },
+    });
+    const payment = booking.payments[0] || null;
+    const isTestPayment = Boolean(
+      payment?.txnRef?.startsWith('TEST-') ||
+        payment?.provider?.toUpperCase().includes('TEST')
+    );
+
+    res.json({
+      invoice: {
+        invoiceNumber: `INV-${booking.bookingCode}`,
+        bookingCode: booking.bookingCode,
+        issuedAt: booking.createdAt.toISOString(),
+        eventTitle: booking.eventTitle,
+        venueName: booking.venueName,
+        city: booking.city,
+        sessionLabel: booking.sessionLabel,
+        buyerName: booking.attendeeName,
+        buyerEmail: booking.attendeeEmail,
+        ticketCount: booking.tickets.length,
+        subtotalInr: booking.subtotalInr,
+        convenienceFeeInr: booking.convenienceFeeInr,
+        gstInr: booking.gstInr,
+        discountInr: booking.discountInr,
+        totalInr: booking.totalInr,
+        promoCode: booking.promoCode,
+        status: booking.status,
+        paymentMode: payment?.provider || (booking.totalInr === 0 ? 'FREE_PASS' : 'PENDING'),
+        paymentTxnRef: payment?.txnRef || null,
+        isTestPayment,
+        refundPolicy: event?.refundPolicy || 'Free cancellation up to 24 hrs before showtime.',
+        eventStartAt: event?.startAt?.toISOString() || null,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

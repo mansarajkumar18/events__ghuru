@@ -4,6 +4,7 @@ import { apiFetch } from '../../lib/api';
 import type { BookingRecord, EventDoc } from '../../types';
 import { formatInrRaw } from '../../lib/format';
 import { downloadEventIcs } from '../../lib/calendar';
+import { computeRefundPreview } from '../../lib/refundPreview';
 import { QrCodeSvg } from '../../components/ui/QrCodeSvg';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 
@@ -101,6 +102,77 @@ export function BookingConfirmationPage() {
           <p className="font-label text-label-sm text-success">
             {booking.payments[0]?.provider || 'Razorpay UPI'} • {booking.payments[0]?.txnRef}
           </p>
+        </div>
+      </section>
+
+      {/* Itemized GST Invoice Summary */}
+      <section className="bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
+        <div className="flex flex-wrap items-center justify-between gap-sm">
+          <div>
+            <span className="font-label text-label-sm uppercase text-purple-deep">
+              Tax Invoice • INV-{booking.bookingCode}
+            </span>
+            <h2 className="font-title text-title-md text-main-text">No-Surprise Price Breakup</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="min-h-[44px] px-md rounded-md border border-border-line bg-page-bg font-label text-label-md text-main-text inline-flex items-center gap-xs hover:border-electric-purple"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              print
+            </span>
+            Print / Save Invoice
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-md text-body-md">
+          <div className="space-y-xs tabular-nums">
+            <div className="flex justify-between">
+              <span className="text-secondary-text">Tickets Subtotal ({booking.tickets.length})</span>
+              <span className="font-price text-main-text">{formatInrRaw(booking.subtotalInr)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-secondary-text">Convenience Fee</span>
+              <span className="font-price text-main-text">{formatInrRaw(booking.convenienceFeeInr)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-secondary-text">GST (on fee)</span>
+              <span className="font-price text-main-text">{formatInrRaw(booking.gstInr)}</span>
+            </div>
+            {booking.discountInr > 0 && (
+              <div className="flex justify-between text-success">
+                <span>Promo Discount{booking.promoCode ? ` (${booking.promoCode})` : ''}</span>
+                <span className="font-price">−{formatInrRaw(booking.discountInr)}</span>
+              </div>
+            )}
+            <div className="flex justify-between pt-xs border-t border-border-line font-title text-title-md text-main-text">
+              <span>Total Paid</span>
+              <span className="font-price">{formatInrRaw(booking.totalInr)}</span>
+            </div>
+          </div>
+
+          <div className="p-sm rounded-md bg-page-bg border border-border-line flex flex-col gap-xs">
+            <span className="font-label text-label-sm uppercase text-secondary-text">
+              Cancellation &amp; Refund Preview
+            </span>
+            <p className="font-body text-body-sm text-main-text">
+              {
+                computeRefundPreview({
+                  startAt: event?.startAt,
+                  refundPolicy: event?.refundPolicy,
+                  totalInr: booking.totalInr,
+                  subtotalInr: booking.subtotalInr,
+                }).summary
+              }
+            </p>
+            <Link
+              to={`/ticket/${booking.bookingCode}`}
+              className="font-label text-label-sm text-purple-deep hover:underline w-fit"
+            >
+              Open pass to transfer free to a friend →
+            </Link>
+          </div>
         </div>
       </section>
 

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import type { BookingRecord, EventDoc } from '../../types';
 import { downloadEventIcs } from '../../lib/calendar';
+import { computeRefundPreview } from '../../lib/refundPreview';
 import { QrCodeSvg } from '../../components/ui/QrCodeSvg';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 import { EventImage } from '../../components/ui/EventImage';
@@ -14,6 +15,12 @@ export function DigitalTicketPage() {
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientEmail, setRecipientEmail] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferMsg, setTransferMsg] = useState('');
+  const [transferErr, setTransferErr] = useState('');
 
   useEffect(() => {
     apiFetch<{ booking: BookingRecord; event: EventDoc }>(`/bookings/${bookingCode}`)
@@ -29,6 +36,52 @@ export function DigitalTicketPage() {
   if (error || !booking) return <div className="max-w-container-max mx-auto p-md"><ErrorRetry message={error} onRetry={() => {}} /></div>;
 
   const ticket = booking.tickets[activeIdx] || booking.tickets[0];
+  const refundPreview = computeRefundPreview({
+    startAt: event?.startAt,
+    refundPolicy: event?.refundPolicy,
+    totalInr: booking.totalInr,
+    subtotalInr: booking.subtotalInr,
+  });
+
+  const handleTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticket) return;
+    setTransferBusy(true);
+    setTransferMsg('');
+    setTransferErr('');
+    try {
+      const res = await apiFetch<{
+        transferred: boolean;
+        ticket: { id: string; holderName: string; qrPayload: string };
+        recipientName: string;
+        recipientEmail: string;
+      }>(`/bookings/tickets/${ticket.id}/transfer`, {
+        method: 'POST',
+        body: JSON.stringify({ recipientName, recipientEmail }),
+      });
+      setBooking((prev) =>
+        prev
+          ? {
+              ...prev,
+              tickets: prev.tickets.map((t) =>
+                t.id === res.ticket.id
+                  ? { ...t, holderName: res.ticket.holderName, qrPayload: res.ticket.qrPayload }
+                  : t
+              ),
+            }
+          : prev
+      );
+      setTransferMsg(
+        `Transferred to ${res.recipientName} (${res.recipientEmail}). A new QR code has been issued and the old QR is now invalid.`
+      );
+      setRecipientName('');
+      setRecipientEmail('');
+    } catch (err) {
+      setTransferErr(err instanceof Error ? err.message : 'Unable to transfer ticket.');
+    } finally {
+      setTransferBusy(false);
+    }
+  };
 
   return (
     <div className="max-w-xl mx-auto px-sm py-xl flex flex-col gap-md">
@@ -140,6 +193,91 @@ export function DigitalTicketPage() {
               Manage Ticket
             </Link>
           </div>
+
+          {/* Refund window preview */}
+          <div className="w-full p-sm rounded-md bg-navy-surface/80 border border-card-surface/10 text-left flex flex-col gap-micro">
+            <span className="font-label text-label-sm uppercase text-purple-light">
+              Refund Policy Preview
+            </span>
+            <p className="font-body text-body-sm text-card-surface">{refundPreview.summary}</p>
+          </div>
+
+          {/* Free Ticket Transfer */}
+          {ticket && ticket.status === 'VALID' && (
+            <div className="w-full border-t border-card-surface/15 pt-sm flex flex-col gap-xs">
+              <div className="flex flex-wrap items-center justify-between gap-xs">
+                <button
+                  type="button"
+                  aria-expanded={showTransfer}
+                  onClick={() => {
+                    setShowTransfer((v) => !v);
+                    setTransferErr('');
+                    setTransferMsg('');
+                  }}
+                  className="min-h-[40px] px-sm rounded-md bg-navy-surface border border-card-surface/20 font-label text-label-sm text-card-surface inline-flex items-center gap-micro hover:border-electric-purple"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    swap_horiz
+                  </span>
+                  {showTransfer ? 'Close Transfer' : 'Free Transfer to Friend'}
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Pass for ${booking.eventTitle} (${booking.bookingCode}) at ${booking.venueName} — ${booking.sessionLabel}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] px-sm rounded-md bg-navy-surface border border-card-surface/20 font-label text-label-sm text-success inline-flex items-center gap-micro hover:border-success"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    chat
+                  </span>
+                  Share via WhatsApp
+                </a>
+              </div>
+
+              {showTransfer && (
+                <form onSubmit={handleTransfer} className="p-sm rounded-md bg-navy-surface border border-card-surface/15 flex flex-col gap-xs">
+                  <p className="font-body text-caption text-purple-light">
+                    Transferring rotates this pass&apos;s QR code immediately. The old QR will no longer scan at the gate.
+                  </p>
+                  <input
+                    type="text"
+                    required
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    placeholder="Recipient full name"
+                    aria-label="Recipient full name"
+                    className="min-h-[42px] px-sm rounded-md bg-card-surface text-main-text text-body-md"
+                  />
+                  <input
+                    type="email"
+                    required
+                    value={recipientEmail}
+                    onChange={(e) => setRecipientEmail(e.target.value)}
+                    placeholder="Recipient email"
+                    aria-label="Recipient email"
+                    className="min-h-[42px] px-sm rounded-md bg-card-surface text-main-text text-body-md"
+                  />
+                  <button
+                    type="submit"
+                    disabled={transferBusy}
+                    className="min-h-[42px] px-md rounded-md bg-electric-purple text-card-surface font-label text-label-md hover:bg-purple-deep disabled:opacity-60"
+                  >
+                    {transferBusy ? 'Transferring...' : 'Confirm Free Transfer'}
+                  </button>
+                  {(transferMsg || transferErr) && (
+                    <p
+                      role="status"
+                      className={`font-body text-body-sm ${transferErr ? 'text-warning' : 'text-success'}`}
+                    >
+                      {transferErr || transferMsg}
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
