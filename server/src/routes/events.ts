@@ -1192,6 +1192,7 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
           kycStatus: true,
           gstin: true,
           bankVerified: true,
+          updatedAt: true,
         },
       }),
       prisma.organizerFollow.count({ where: { organizerUserId: rawEvent.organizerPgId } }),
@@ -1290,16 +1291,41 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
         ? haversineKm(pLat, pLng, rawEvent.lat, rawEvent.lng)
         : null;
 
-    // Organizer portfolio aggregate across live + past shows
+    // Organizer portfolio & Trust Passport aggregates across real bookings/refunds/reviews
     const orgEventIds = orgEventsMeta.map((e) => e.id);
-    const orgReviewStats =
+    const demoFilter = excludeDemo ? { isDemo: false } : {};
+    const [orgReviewStats, orgOrdersCount, eventOrdersCount, orgRefunds] = await Promise.all([
       orgEventIds.length > 0
-        ? await prisma.review.aggregate({
-            where: { eventId: { in: orgEventIds }, moderationStatus: 'PUBLISHED' },
+        ? prisma.review.aggregate({
+            where: { eventId: { in: orgEventIds }, moderationStatus: 'PUBLISHED', ...demoFilter },
             _count: { _all: true },
             _avg: { rating: true },
           })
-        : { _count: { _all: 0 }, _avg: { rating: null } };
+        : Promise.resolve({ _count: { _all: 0 }, _avg: { rating: null } }),
+      prisma.booking.count({
+        where: { organizerPgId: rawEvent.organizerPgId, status: { in: ['CONFIRMED', 'REFUNDED'] }, ...demoFilter },
+      }),
+      prisma.booking.count({
+        where: { eventMongoId: rawEvent.id, status: 'CONFIRMED', ...demoFilter },
+      }),
+      prisma.refund.findMany({
+        where: {
+          booking: { organizerPgId: rawEvent.organizerPgId, ...demoFilter },
+        },
+        select: { status: true, requestedAt: true, creditedAt: true },
+      }),
+    ]);
+
+    const processedHours = orgRefunds
+      .filter((r) => r.status === 'PROCESSED' && r.creditedAt)
+      .map((r) => Math.max(0.5, (new Date(r.creditedAt!).getTime() - new Date(r.requestedAt).getTime()) / 3600000))
+      .sort((a, b) => a - b);
+    const medianRefundHours =
+      processedHours.length > 0
+        ? Math.round(processedHours[Math.floor(processedHours.length / 2)])
+        : null;
+    const refundRatePct =
+      orgOrdersCount > 0 ? Number(((orgRefunds.length / orgOrdersCount) * 100).toFixed(1)) : null;
 
     const orgLiveCount = orgEventsMeta.filter((e) =>
       isEventLiveBookable(e, now, excludeDemo)
@@ -1329,6 +1355,12 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
       const remCap = computeRemainingCapacity(rel.ticketTiers);
       return {
         ...rel,
+        reasonTag:
+          rel.organizerPgId === rawEvent.organizerPgId
+            ? 'Same verified organizer'
+            : rel.category === rawEvent.category
+              ? `Similar ${rel.category}`
+              : `Also in ${rawEvent.city}`,
         distanceKm: null,
         ratingCount: rCount,
         ratingAvg: rAvg,
@@ -1378,8 +1410,41 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
       isDemo: rawEvent.isDemo,
     }).catch(() => {});
 
+    const kycVerifiedBool = orgProfile ? orgProfile.kycStatus === 'VERIFIED' : rawEvent.organizerVerified;
+    const trustPassport = {
+      brandName: orgProfile?.brandName || rawEvent.organizerName,
+      kycVerified: kycVerifiedBool,
+      kycVerifiedSince: kycVerifiedBool && orgProfile?.updatedAt ? orgProfile.updatedAt.toISOString() : null,
+      gstVerified: Boolean(orgProfile?.gstin),
+      bankVerified: Boolean(orgProfile?.bankVerified),
+      payoutStanding: orgProfile?.bankVerified && kycVerifiedBool ? 'VERIFIED' : 'PENDING',
+      liveEventCount: orgLiveCount,
+      eventsCompleted: orgPastCount,
+      ordersCount: orgOrdersCount,
+      refundCount: orgRefunds.length,
+      refundRatePct,
+      medianRefundHours,
+      ratingAvg: orgReviewStats._avg.rating ? Number(orgReviewStats._avg.rating.toFixed(1)) : 0,
+      ratingCount: orgReviewStats._count._all,
+      followerCount,
+      eventSignals: {
+        instantQr: true,
+        allInPricing: true,
+        refundPolicyClear: Boolean(rawEvent.refundPolicy && rawEvent.refundPolicy.trim().length > 0),
+      },
+      definitions: {
+        kyc: 'Government ID (PAN) and business documents verified by Event Ghuru before paid ticket sales.',
+        refundRate: 'Percentage of total organizer bookings with a refund request recorded.',
+        medianRefundTime: 'Median hours between refund request and completion across processed refunds.',
+        rating: 'Average rating across published, verified-attendee reviews for this organizer.',
+      },
+    };
+
     res.json({
       event: eventWithRealMetrics,
+      eventStats: {
+        confirmedOrdersCount: eventOrdersCount,
+      },
       reviews,
       reviewBreakdown,
       canReview: Boolean(verifiedBooking),
@@ -1389,7 +1454,7 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
         brandName: orgProfile?.brandName || rawEvent.organizerName,
         city: orgProfile?.city || rawEvent.city,
         categoryFocus: orgProfile?.categoryFocus || rawEvent.category,
-        kycVerified: orgProfile ? orgProfile.kycStatus === 'VERIFIED' : rawEvent.organizerVerified,
+        kycVerified: kycVerifiedBool,
         gstVerified: Boolean(orgProfile?.gstin),
         bankVerified: Boolean(orgProfile?.bankVerified),
         followerCount,
@@ -1399,6 +1464,7 @@ router.get('/:idOrSlug', optionalAuth, async (req: AuthRequest, res, next) => {
         ratingAvg: orgReviewStats._avg.rating ? Number(orgReviewStats._avg.rating.toFixed(1)) : 0,
         ratingCount: orgReviewStats._count._all,
       },
+      trustPassport,
       relatedEvents,
     });
   } catch (err) {

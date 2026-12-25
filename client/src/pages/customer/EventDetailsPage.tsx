@@ -10,14 +10,18 @@ import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { EventImage } from '../../components/ui/EventImage';
 import { EventCard } from '../../components/ui/EventCard';
+import { TrustPassportCard, type TrustPassportData } from '../../components/event/TrustPassportCard';
+import { SavedSearchAlertBox } from '../../components/discovery/SavedSearchAlertBox';
 
 interface EventDetailResponse {
   event: EventDoc;
+  eventStats?: { confirmedOrdersCount: number };
   reviews: ReviewDoc[];
   reviewBreakdown?: Record<number, number>;
   canReview?: boolean;
   isWishlisted?: boolean;
   organizer?: OrganizerPublicSummary;
+  trustPassport?: TrustPassportData;
   relatedEvents?: EventDoc[];
 }
 
@@ -48,10 +52,14 @@ export function EventDetailsPage() {
   const [canReview, setCanReview] = useState(false);
   const [wishlisted, setWishlisted] = useState(false);
   const [organizer, setOrganizer] = useState<OrganizerPublicSummary | null>(null);
+  const [trustPassport, setTrustPassport] = useState<TrustPassportData | null>(null);
+  const [eventOrdersCount, setEventOrdersCount] = useState(0);
   const [relatedEvents, setRelatedEvents] = useState<EventDoc[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
 
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [showPriceAlert, setShowPriceAlert] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [shareToast, setShareToast] = useState('');
   const [followBusy, setFollowBusy] = useState(false);
@@ -94,6 +102,8 @@ export function EventDetailsPage() {
       setCanReview(Boolean(data.canReview));
       setWishlisted(Boolean(data.isWishlisted || wishRes.wishlistIds.includes(data.event._id)));
       setOrganizer(data.organizer || null);
+      setTrustPassport(data.trustPassport || null);
+      setEventOrdersCount(data.eventStats?.confirmedOrdersCount ?? 0);
       setRelatedEvents(data.relatedEvents || []);
       setWishlistIds(wishRes.wishlistIds);
       setActivePhotoIdx(0);
@@ -510,6 +520,21 @@ export function EventDetailsPage() {
                 </span>
                 Share
               </button>
+
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `${event.title} — ${event.dateDisplay} at ${event.venueName}, ${event.city} ${window.location.origin}/events/${event.slug}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Share on WhatsApp"
+                className="min-h-[48px] px-md rounded-md bg-navy-surface border border-card-surface/20 text-card-surface font-label text-label-md inline-flex items-center gap-micro hover:border-success transition"
+              >
+                <span className="material-symbols-outlined text-[18px] text-success" aria-hidden="true">
+                  chat
+                </span>
+                WhatsApp
+              </a>
             </div>
 
             {shareToast && (
@@ -522,20 +547,41 @@ export function EventDetailsPage() {
               {startingAllIn > 0
                 ? `All-in starting price incl. ${feePct}% fee & GST • ${remainingTotal} total seats/passes left`
                 : `Instant QR ticket • Free entry pass • ${remainingTotal} spots left`}
+              {eventOrdersCount > 0 ? ` • ${eventOrdersCount} booked` : ''}
             </p>
           </div>
 
           {/* Gallery Viewer */}
           <div className="lg:col-span-5 flex flex-col gap-xs">
-            <div className="rounded-lg overflow-hidden border border-card-surface/15 shadow-2xl">
-              <EventImage
-                key={gallery[activePhotoIdx] || event.coverImage}
-                src={gallery[activePhotoIdx] || event.coverImage}
-                alt={event.title}
-                category={event.category}
-                eager
-                sizes="(min-width: 1024px) 42vw, 100vw"
-              />
+            <div className="relative rounded-lg overflow-hidden border border-card-surface/15 shadow-lg group">
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                aria-label="Open fullscreen poster gallery"
+                className="block w-full text-left"
+              >
+                <EventImage
+                  key={gallery[activePhotoIdx] || event.coverImage}
+                  src={gallery[activePhotoIdx] || event.coverImage}
+                  alt={event.title}
+                  category={event.category}
+                  eager
+                  sizes="(min-width: 1024px) 42vw, 100vw"
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                aria-label="Expand image fullscreen"
+                className="absolute bottom-sm right-sm min-h-[36px] px-sm rounded-full bg-deep-navy/85 text-card-surface font-label text-label-sm inline-flex items-center gap-micro hover:bg-electric-purple transition"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  open_in_full
+                </span>
+                <span>
+                  {activePhotoIdx + 1} / {gallery.length}
+                </span>
+              </button>
             </div>
             {gallery.length > 1 && (
               <div className="grid grid-cols-4 gap-xs">
@@ -1031,9 +1077,47 @@ export function EventDetailsPage() {
                 {hasSeatMap ? 'Select Date & Seats' : 'Choose Tickets'}
               </Link>
             )}
+
+            {/* Pre-booking refund rule summary + optional update/price alert */}
+            <div className="pt-xs border-t border-border-line flex flex-col gap-xs">
+              <p className="font-body text-caption text-secondary-text">
+                {event.refundPolicy || 'Free cancellation up to 24 hrs before showtime.'}
+              </p>
+              <button
+                type="button"
+                aria-expanded={showPriceAlert}
+                onClick={() => setShowPriceAlert((v) => !v)}
+                className="w-fit font-label text-label-sm text-purple-deep hover:underline inline-flex items-center gap-micro"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  notifications_active
+                </span>
+                {showPriceAlert ? 'Hide event alerts' : 'Get price-drop & update alerts'}
+              </button>
+              {showPriceAlert && (
+                <SavedSearchAlertBox
+                  city={event.city}
+                  category={event.category}
+                  queryText={event.title}
+                  defaultEmail={user?.email}
+                  compact
+                  heading="Track updates for this event"
+                  description="We will notify you on schedule changes or lower-tier availability."
+                />
+              )}
+            </div>
           </div>
 
-          {/* Organizer Card */}
+          {/* Trust Passport Card (real KYC, refund rate, median refund time, definitions) */}
+          {trustPassport ? (
+            <TrustPassportCard
+              organizerUserId={organizer?.userId || event.organizerPgId}
+              passport={trustPassport}
+              isFollowing={Boolean(organizer?.isFollowing)}
+              followBusy={followBusy}
+              onToggleFollow={handleToggleFollow}
+            />
+          ) : (
           <div className="bg-card-surface border border-border-line rounded-lg p-md flex flex-col gap-sm">
             <div className="flex items-start justify-between gap-sm">
               <div className="flex items-center gap-sm min-w-0">
@@ -1107,6 +1191,7 @@ export function EventDetailsPage() {
               </Link>
             </div>
           </div>
+          )}
         </aside>
       </div>
 
@@ -1132,12 +1217,79 @@ export function EventDetailsPage() {
               <EventCard
                 key={rel._id}
                 event={rel}
+                reasonText={rel.reasonTag}
                 wishlisted={wishlistIds.includes(rel._id)}
                 onToggleWishlist={handleToggleWishlist}
               />
             ))}
           </div>
         </section>
+      )}
+
+      {/* Fullscreen Poster Lightbox */}
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${event.title} fullscreen gallery`}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setLightboxOpen(false);
+            if (e.key === 'ArrowRight' && gallery.length > 1)
+              setActivePhotoIdx((i) => (i + 1) % gallery.length);
+            if (e.key === 'ArrowLeft' && gallery.length > 1)
+              setActivePhotoIdx((i) => (i - 1 + gallery.length) % gallery.length);
+          }}
+          className="fixed inset-0 z-50 bg-deep-navy/95 flex flex-col items-center justify-center p-md gap-md"
+        >
+          <div className="w-full max-w-4xl flex items-center justify-between text-card-surface">
+            <span className="font-label text-label-md tabular-nums">
+              {event.title} ({activePhotoIdx + 1} / {gallery.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              aria-label="Close fullscreen gallery"
+              className="w-[44px] h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple"
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+          <div className="w-full max-w-4xl relative rounded-lg overflow-hidden">
+            <EventImage
+              src={gallery[activePhotoIdx] || event.coverImage}
+              alt={`${event.title} fullscreen photo ${activePhotoIdx + 1}`}
+              category={event.category}
+              eager
+            />
+            {gallery.length > 1 && (
+              <div className="absolute inset-x-sm top-1/2 -translate-y-1/2 flex justify-between pointer-events-none">
+                <button
+                  type="button"
+                  onClick={() => setActivePhotoIdx((i) => (i - 1 + gallery.length) % gallery.length)}
+                  aria-label="Previous photo"
+                  className="pointer-events-auto w-[44px] h-[44px] rounded-full bg-deep-navy/85 text-card-surface inline-flex items-center justify-center hover:bg-electric-purple"
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    chevron_left
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePhotoIdx((i) => (i + 1) % gallery.length)}
+                  aria-label="Next photo"
+                  className="pointer-events-auto w-[44px] h-[44px] rounded-full bg-deep-navy/85 text-card-surface inline-flex items-center justify-center hover:bg-electric-purple"
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    chevron_right
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Mobile Sticky Bottom Book CTA — clears CustomerLayout 57px bottom nav cleanly */}
