@@ -1,9 +1,22 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { OrganizerLayout } from '../../components/layout/OrganizerLayout';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
 import { apiFetch } from '../../lib/api';
 import { formatDateTime, formatInrRaw } from '../../lib/format';
 import { StatusPill } from '../../components/ui/StatusPill';
+
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const esc = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 interface RefundRow {
   id: string;
@@ -48,9 +61,28 @@ export function RefundsPayoutsPage() {
   const [payouts, setPayouts] = useState<PayoutRow[]>([]);
   const [payable, setPayable] = useState<PayableBreakdown | null>(null);
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
+  const [refundFilter, setRefundFilter] = useState<'ALL' | 'PENDING' | 'PROCESSED' | 'REJECTED'>('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionMsg, setActionMsg] = useState('');
+
+  const filteredRefunds =
+    refundFilter === 'ALL' ? refunds : refunds.filter((r) => r.status === refundFilter);
+
+  const exportPayoutsCsv = () => {
+    downloadCsv(
+      'event-ghuru-payouts.csv',
+      ['Payout Ref', 'Period', 'Amount INR', 'Status', 'UTR', 'Settled At'],
+      payouts.map((p) => [
+        p.payoutRef,
+        p.periodLabel,
+        p.amountInr,
+        p.status,
+        p.utr || '',
+        p.settledAt ? formatDateTime(p.settledAt) : '',
+      ]),
+    );
+  };
 
   const load = async () => {
     setLoading(true);
@@ -113,8 +145,16 @@ export function RefundsPayoutsPage() {
       ) : (
         <>
           {blockedReason && (
-            <div className="p-md rounded-lg bg-error/10 border border-error/30 text-sm text-main-text">
-              <strong>Payout Notice:</strong> {blockedReason}
+            <div className="p-md rounded-lg bg-error/10 border border-error/30 text-sm text-main-text flex flex-wrap items-center justify-between gap-sm">
+              <span>
+                <strong>Payout Notice:</strong> {blockedReason}
+              </span>
+              <Link
+                to="/organizer/kyc"
+                className="min-h-[44px] px-md rounded-md bg-card-surface border border-error/40 text-main-text font-label text-label-md inline-flex items-center"
+              >
+                Update KYC &amp; Bank
+              </Link>
             </div>
           )}
 
@@ -179,15 +219,39 @@ export function RefundsPayoutsPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg">
             <section className="lg:col-span-7 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
-              <h2 className="font-headline text-title-md text-main-text">
-                Refund Requests ({refunds.length})
-              </h2>
-              {refunds.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-sm">
+                <h2 className="font-headline text-title-md text-main-text">
+                  Refund Requests ({filteredRefunds.length})
+                </h2>
+                <div className="flex flex-wrap gap-xs">
+                  {(['ALL', 'PENDING', 'PROCESSED', 'REJECTED'] as const).map((tab) => {
+                    const count = tab === 'ALL' ? refunds.length : refunds.filter((r) => r.status === tab).length;
+                    const active = refundFilter === tab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setRefundFilter(tab)}
+                        className={`min-h-[36px] px-sm rounded-full font-label text-label-sm border ${
+                          active
+                            ? 'bg-electric-purple text-card-surface border-electric-purple'
+                            : 'bg-page-bg text-muted-text border-border-line hover:border-electric-purple'
+                        }`}
+                      >
+                        {tab === 'ALL' ? 'All' : tab.charAt(0) + tab.slice(1).toLowerCase()} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {filteredRefunds.length === 0 ? (
                 <p className="font-body text-body-md text-muted-text">
-                  No attendee refund requests yet. Cancellation requests against your events will appear here.
+                  {refunds.length === 0
+                    ? 'No attendee refund requests yet. Cancellation requests against your events will appear here.'
+                    : `No ${refundFilter.toLowerCase()} refund requests.`}
                 </p>
               ) : (
-                refunds.map((r) => (
+                filteredRefunds.map((r) => (
                   <div
                     key={r.id}
                     className="p-md rounded-md bg-page-bg border border-border-line flex flex-col gap-xs"
@@ -218,14 +282,14 @@ export function RefundsPayoutsPage() {
                           <button
                             type="button"
                             onClick={() => decideRefund(r.id, 'APPROVE')}
-                            className="min-h-[40px] px-md rounded-md bg-success text-card-surface font-label text-label-md"
+                            className="min-h-[44px] px-md rounded-md bg-success text-card-surface font-label text-label-md"
                           >
                             Approve Refund
                           </button>
                           <button
                             type="button"
                             onClick={() => decideRefund(r.id, 'REJECT')}
-                            className="min-h-[40px] px-md rounded-md bg-card-surface border border-border-line font-label text-label-md"
+                            className="min-h-[44px] px-md rounded-md bg-card-surface border border-border-line font-label text-label-md"
                           >
                             Decline
                           </button>
@@ -238,9 +302,23 @@ export function RefundsPayoutsPage() {
             </section>
 
             <section className="lg:col-span-5 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
-              <h2 className="font-headline text-title-md text-main-text">
-                Payout History &amp; Invoices
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-xs">
+                <h2 className="font-headline text-title-md text-main-text">
+                  Payout History &amp; Invoices
+                </h2>
+                {payouts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={exportPayoutsCsv}
+                    className="min-h-[44px] px-sm rounded-md border border-border-line bg-page-bg text-main-text font-label text-label-sm inline-flex items-center gap-xs hover:border-electric-purple"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      download
+                    </span>
+                    Export CSV
+                  </button>
+                )}
+              </div>
               {payouts.length === 0 ? (
                 <p className="font-body text-body-md text-muted-text">
                   No bank payouts settled yet. Completed payouts and UTR references appear here after Admin settlement.

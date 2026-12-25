@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OrganizerLayout } from '../../components/layout/OrganizerLayout';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { apiFetch } from '../../lib/api';
@@ -27,7 +27,39 @@ interface QueuedScan {
 
 const QUEUE_KEY = 'eg_scanner_offline_queue_v1';
 
+function playScanTone(kind: 'valid' | 'error') {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    if (kind === 'valid') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.23);
+    } else {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(220, ctx.currentTime);
+      osc.frequency.setValueAtTime(180, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.1, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+      osc.start(ctx.currentTime);
+      osc.stop(ctx.currentTime + 0.29);
+    }
+  } catch {
+    // ignore browsers blocking audio without gesture
+  }
+}
+
 export function QrScannerPage() {
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [code, setCode] = useState('');
   const [gateName, setGateName] = useState('Main Entry Gate');
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -35,6 +67,11 @@ export function QrScannerPage() {
   const [offlineQueue, setOfflineQueue] = useState<QueuedScan[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [highContrastGate, setHighContrastGate] = useState(false);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
 
   useEffect(() => {
     try {
@@ -43,6 +80,14 @@ export function QrScannerPage() {
     } catch {
       // ignore
     }
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, []);
 
   const persistQueue = (next: QueuedScan[]) => {
@@ -69,7 +114,8 @@ export function QrScannerPage() {
     try {
       const res = await verifyOne(code, gateName);
       setResult(res);
-      setHistory((prev) => [res, ...prev].slice(0, 15));
+      setHistory((prev) => [res, ...prev].slice(0, 25));
+      if (soundEnabled) playScanTone(res.valid ? 'valid' : 'error');
       if (res.valid) setCode('');
     } catch (err) {
       const isNetwork = !navigator.onLine || (err instanceof TypeError && /fetch|network/i.test(err.message));
@@ -86,6 +132,7 @@ export function QrScannerPage() {
           status: 'QUEUED_OFFLINE',
           message: 'Network unavailable — scan queued locally. Click Sync Queue once online.',
         });
+        if (soundEnabled) playScanTone('error');
         setCode('');
       } else {
         const fail: ScanResult = {
@@ -95,10 +142,12 @@ export function QrScannerPage() {
           checkedAt: new Date().toLocaleTimeString('en-IN'),
         };
         setResult(fail);
-        setHistory((prev) => [fail, ...prev].slice(0, 15));
+        setHistory((prev) => [fail, ...prev].slice(0, 25));
+        if (soundEnabled) playScanTone('error');
       }
     } finally {
       setLoading(false);
+      window.setTimeout(() => inputRef.current?.focus(), 40);
     }
   };
 
@@ -109,7 +158,7 @@ export function QrScannerPage() {
     for (const item of offlineQueue) {
       try {
         const res = await verifyOne(item.code, item.gateName);
-        setHistory((prev) => [res, ...prev].slice(0, 15));
+        setHistory((prev) => [res, ...prev].slice(0, 25));
       } catch {
         remaining.push(item);
       }
@@ -118,31 +167,86 @@ export function QrScannerPage() {
     setSyncing(false);
   };
 
+  const validCount = history.filter((h) => h.valid).length;
+  const deniedCount = history.filter((h) => !h.valid && h.status !== 'QUEUED_OFFLINE').length;
+
   return (
     <OrganizerLayout>
       <div className="flex flex-wrap items-center justify-between gap-sm">
         <div>
-          <h1 className="font-headline text-headline-lg text-main-text">Gate QR Scanner</h1>
+          <div className="flex flex-wrap items-center gap-xs">
+            <h1 className="font-headline text-headline-lg text-main-text">Gate QR Scanner</h1>
+            <StatusPill
+              label={isOnline ? 'Online' : 'Offline Mode'}
+              tone={isOnline ? 'success' : 'warning'}
+            />
+          </div>
           <p className="font-body text-body-md text-muted-text">
             Real-time QR validation against your events. Offline scans queue safely until reconnected.
           </p>
         </div>
-        {offlineQueue.length > 0 && (
+        <div className="flex flex-wrap gap-xs">
           <button
             type="button"
-            disabled={syncing}
-            onClick={syncQueue}
-            className="min-h-[40px] px-md rounded-md bg-warning/20 border border-warning/40 text-main-text font-label text-label-md"
+            onClick={() => setSoundEnabled((v) => !v)}
+            className="min-h-[44px] px-md rounded-md border border-border-line bg-card-surface text-main-text font-label text-label-md inline-flex items-center gap-xs"
           >
-            {syncing ? 'Syncing...' : `Sync Offline Queue (${offlineQueue.length})`}
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              {soundEnabled ? 'volume_up' : 'volume_off'}
+            </span>
+            {soundEnabled ? 'Beep On' : 'Beep Off'}
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => setHighContrastGate((v) => !v)}
+            className={`min-h-[44px] px-md rounded-md border font-label text-label-md inline-flex items-center gap-xs ${
+              highContrastGate
+                ? 'bg-deep-navy text-card-surface border-deep-navy'
+                : 'bg-card-surface text-main-text border-border-line'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              contrast
+            </span>
+            {highContrastGate ? 'Standard Mode' : 'Gate Contrast'}
+          </button>
+          {offlineQueue.length > 0 && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={syncQueue}
+              className="min-h-[44px] px-md rounded-md bg-warning/20 border border-warning/40 text-main-text font-label text-label-md"
+            >
+              {syncing ? 'Syncing...' : `Sync Offline Queue (${offlineQueue.length})`}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Live Gate Session Counters */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-sm">
+        <div className="bg-card-surface border border-border-line rounded-lg p-md flex items-center justify-between">
+          <span className="font-label text-label-sm uppercase text-muted-text">Checked In (Session)</span>
+          <strong className="font-headline text-title-lg text-success tabular-nums">{validCount}</strong>
+        </div>
+        <div className="bg-card-surface border border-border-line rounded-lg p-md flex items-center justify-between">
+          <span className="font-label text-label-sm uppercase text-muted-text">Denied / Duplicate</span>
+          <strong className="font-headline text-title-lg text-error tabular-nums">{deniedCount}</strong>
+        </div>
+        <div className="bg-card-surface border border-border-line rounded-lg p-md flex items-center justify-between">
+          <span className="font-label text-label-sm uppercase text-muted-text">Queued Offline</span>
+          <strong className="font-headline text-title-lg text-warning tabular-nums">{offlineQueue.length}</strong>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
         <form
           onSubmit={handleVerify}
-          className="lg:col-span-6 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md"
+          className={`lg:col-span-6 rounded-lg p-lg flex flex-col gap-md border ${
+            highContrastGate
+              ? 'bg-deep-navy text-card-surface border-electric-purple'
+              : 'bg-card-surface text-main-text border-border-line'
+          }`}
         >
           <div className="aspect-video rounded-lg bg-deep-navy text-card-surface flex flex-col items-center justify-center gap-xs border-2 border-dashed border-electric-purple/60 p-md text-center">
             <span className="material-symbols-outlined text-[48px] text-purple-light" aria-hidden="true">
@@ -152,7 +256,7 @@ export function QrScannerPage() {
               Handheld USB/Bluetooth Scanner or Manual Entry Ready
             </p>
             <p className="font-body text-label-sm text-purple-light">
-              Focus the input field below to scan live attendee QR codes.
+              Input auto-refocuses after each check-in for fast gate throughput.
             </p>
           </div>
 
@@ -162,18 +266,20 @@ export function QrScannerPage() {
               type="text"
               value={gateName}
               onChange={(e) => setGateName(e.target.value)}
-              className="h-[46px] px-sm rounded-md border border-border-line"
+              className="h-[46px] px-sm rounded-md border border-border-line bg-card-surface text-main-text"
             />
           </label>
           <label className="flex flex-col gap-micro">
             <span className="font-label text-label-md">Ticket Code or QR Payload *</span>
             <input
+              ref={inputRef}
+              autoFocus
               required
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="Scan QR or enter live ticket code"
-              className="h-[46px] px-sm rounded-md border border-border-line font-price"
+              className="h-[46px] px-sm rounded-md border border-border-line bg-card-surface text-main-text font-price"
             />
           </label>
 
