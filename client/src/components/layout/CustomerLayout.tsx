@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useCity, CITIES } from '../../context/CityContext';
 import { useCart } from '../../context/CartContext';
 import { CitySelector } from '../ui/DiscoveryTiles';
+import { SiteFooter } from './SiteFooter';
 
 const DESKTOP_LINKS = [
   { to: '/explore', label: 'Explore' },
@@ -299,82 +300,12 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* MAIN CONTENT */}
-      <main id="main-content" tabIndex={-1} className="flex-1 pb-24 lg:pb-0 outline-none">
+      <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
         {children}
       </main>
 
-      {/* HONEST FOOTER */}
-      <footer className="bg-deep-navy text-card-surface mt-2xl hidden lg:block">
-        <div className="max-w-container-max mx-auto px-sm md:px-md py-xl grid grid-cols-1 md:grid-cols-4 gap-lg">
-          <div className="flex flex-col gap-xs">
-            <div className="flex items-center gap-xs">
-              <span className="w-8 h-8 rounded-sm bg-electric-purple inline-flex items-center justify-center">
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  confirmation_number
-                </span>
-              </span>
-              <span className="font-headline text-title-md">Event Ghuru</span>
-            </div>
-            <p className="font-body text-body-md text-purple-light">
-              Discover live events and book verified QR passes across India with transparent pricing.
-            </p>
-          </div>
-          <div className="flex flex-col gap-xs">
-            <span className="font-label text-label-sm uppercase text-purple-light">Discover</span>
-            <Link to="/explore" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              All Live Events
-            </Link>
-            <Link to="/categories" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Categories
-            </Link>
-            <Link to="/map" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Interactive Map
-            </Link>
-            <Link to="/reviews" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Verified Reviews
-            </Link>
-          </div>
-          <div className="flex flex-col gap-xs">
-            <span className="font-label text-label-sm uppercase text-purple-light">
-              Organizers &amp; Help
-            </span>
-            <Link to="/for-organizers" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              For Organizers
-            </Link>
-            <Link to="/about" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              About Event Ghuru
-            </Link>
-            <Link to="/help" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Help &amp; FAQ
-            </Link>
-            <Link to="/contact" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Contact &amp; Grievance
-            </Link>
-          </div>
-          <div className="flex flex-col gap-xs">
-            <span className="font-label text-label-sm uppercase text-purple-light">Legal</span>
-            <Link to="/terms" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Terms of Service
-            </Link>
-            <Link to="/privacy" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Privacy Policy
-            </Link>
-            <Link to="/refund-policy" className="font-body text-body-md text-card-surface hover:text-purple-light">
-              Refund &amp; Cancellation
-            </Link>
-          </div>
-        </div>
-        <div className="border-t border-navy-surface">
-          <div className="max-w-container-max mx-auto px-sm md:px-md py-md flex flex-col md:flex-row items-center justify-between gap-sm">
-            <p className="font-label text-label-sm text-purple-light">
-              © 2026 Event Ghuru. All rights reserved.
-            </p>
-            <p className="font-label text-label-sm text-purple-light">
-              Payments via Razorpay: UPI • RuPay • Visa • Mastercard • NetBanking
-            </p>
-          </div>
-        </div>
-      </footer>
+      {/* PREMIUM FOOTER */}
+      <SiteFooter />
 
       {/* MOBILE BOTTOM NAVIGATION */}
       <nav
