@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../lib/api';
+import { formatInr } from '../../lib/format';
 
 interface MetaFees {
   commissionPercent: number;
@@ -42,6 +43,19 @@ export function ForOrganizersPage() {
   const accessNotice = params.get('access') === 'organizer-required';
 
   const [fees, setFees] = useState<MetaFees | null>(null);
+  const [calcPrice, setCalcPrice] = useState(999);
+  const [calcQty, setCalcQty] = useState(100);
+
+  const commRate = fees?.commissionPercent ?? 8;
+  const convRate = fees?.convenienceFeePercent ?? 6.5;
+  const gstRate = fees?.gstPercent ?? 18;
+  const grossSales = Math.max(0, calcPrice) * Math.max(0, calcQty);
+  const commissionAmt = calcPrice === 0 ? 0 : Math.round(grossSales * (commRate / 100));
+  const gstOnComm = calcPrice === 0 ? 0 : Math.round(commissionAmt * (gstRate / 100));
+  const estimatedNetPayout = Math.max(0, grossSales - commissionAmt - gstOnComm);
+  const attendeeFeePerTicket = calcPrice === 0 ? 0 : Math.round(calcPrice * (convRate / 100));
+  const attendeeGstPerTicket = calcPrice === 0 ? 0 : Math.round(attendeeFeePerTicket * (gstRate / 100));
+  const attendeeAllIn = calcPrice + attendeeFeePerTicket + attendeeGstPerTicket;
 
   useEffect(() => {
     apiFetch<MetaFees>('/events/meta')
@@ -115,11 +129,11 @@ export function ForOrganizersPage() {
       </section>
 
       <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-xl">
-        {/* Transparent Fees Card */}
+        {/* Transparent Fees Card + Interactive Payout Calculator */}
         <section className="bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
           <div>
             <h2 className="font-headline text-headline-md text-main-text">
-              Transparent Platform Pricing
+              Transparent Platform Pricing &amp; Payout Estimator
             </h2>
             <p className="font-body text-body-md text-muted-text">
               Free community events (₹0 ticket price) carry zero platform commission. Paid events use
@@ -159,6 +173,59 @@ export function ForOrganizersPage() {
               <p className="font-body text-label-md text-muted-text mt-micro">
                 Applied strictly per Indian GST rules and itemized on booking &amp; payout statements.
               </p>
+            </div>
+          </div>
+
+          <div className="pt-md border-t border-border-line grid grid-cols-1 lg:grid-cols-12 gap-md items-center">
+            <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-sm">
+              <label className="flex flex-col gap-micro">
+                <span className="font-label text-label-sm uppercase text-secondary-text">
+                  Ticket Base Price (₹)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={50000}
+                  value={calcPrice}
+                  onChange={(e) => setCalcPrice(Math.max(0, Number(e.target.value) || 0))}
+                  className="min-h-[44px] px-sm rounded-md border border-border-line bg-page-bg text-body-md text-main-text tabular-nums"
+                />
+              </label>
+              <label className="flex flex-col gap-micro">
+                <span className="font-label text-label-sm uppercase text-secondary-text">
+                  Tickets Sold
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={50000}
+                  value={calcQty}
+                  onChange={(e) => setCalcQty(Math.max(1, Number(e.target.value) || 1))}
+                  className="min-h-[44px] px-sm rounded-md border border-border-line bg-page-bg text-body-md text-main-text tabular-nums"
+                />
+              </label>
+              <p className="sm:col-span-2 font-body text-caption text-secondary-text tabular-nums">
+                Buyer sees all-in ticket price of <strong className="text-main-text">{calcPrice === 0 ? 'Free' : formatInr(attendeeAllIn)}</strong> ({formatInr(calcPrice)} + {formatInr(attendeeFeePerTicket)} fee + {formatInr(attendeeGstPerTicket)} GST).
+              </p>
+            </div>
+
+            <div className="lg:col-span-6 p-md rounded-md bg-deep-navy text-card-surface grid grid-cols-2 sm:grid-cols-4 gap-sm tabular-nums">
+              <div>
+                <p className="font-label text-label-sm text-purple-light">Gross Ticket Sales</p>
+                <p className="font-price text-title-md">{formatInr(grossSales)}</p>
+              </div>
+              <div>
+                <p className="font-label text-label-sm text-purple-light">Commission ({commRate}%)</p>
+                <p className="font-price text-title-md">−{formatInr(commissionAmt)}</p>
+              </div>
+              <div>
+                <p className="font-label text-label-sm text-purple-light">GST on Comm.</p>
+                <p className="font-price text-title-md">−{formatInr(gstOnComm)}</p>
+              </div>
+              <div>
+                <p className="font-label text-label-sm text-vibrant-orange">Est. Net Payout</p>
+                <p className="font-price text-title-md text-success">{formatInr(estimatedNetPayout)}</p>
+              </div>
             </div>
           </div>
         </section>
