@@ -21,14 +21,38 @@ export function DigitalTicketPage() {
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferMsg, setTransferMsg] = useState('');
   const [transferErr, setTransferErr] = useState('');
+  const [usingOfflineCache, setUsingOfflineCache] = useState(false);
 
   useEffect(() => {
+    const cacheKey = `eg_offline_ticket_${bookingCode}`;
     apiFetch<{ booking: BookingRecord; event: EventDoc }>(`/bookings/${bookingCode}`)
       .then((res) => {
         setBooking(res.booking);
         setEvent(res.event);
+        setUsingOfflineCache(false);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify({ booking: res.booking, event: res.event, cachedAt: new Date().toISOString() }));
+        } catch {
+          // ignore storage quota errors
+        }
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Ticket not found'))
+      .catch((err) => {
+        try {
+          const cached = localStorage.getItem(cacheKey);
+          if (cached) {
+            const parsed = JSON.parse(cached) as { booking: BookingRecord; event: EventDoc };
+            if (parsed?.booking) {
+              setBooking(parsed.booking);
+              setEvent(parsed.event);
+              setUsingOfflineCache(true);
+              return;
+            }
+          }
+        } catch {
+          // ignore malformed cache
+        }
+        setError(err instanceof Error ? err.message : 'Ticket not found');
+      })
       .finally(() => setLoading(false));
   }, [bookingCode]);
 
@@ -98,9 +122,16 @@ export function DigitalTicketPage() {
             />
             <div className="absolute inset-0 bg-gradient-to-t from-deep-navy via-deep-navy/40 to-transparent" />
             <div className="absolute bottom-sm left-md right-md">
-              <span className="px-xs py-micro rounded-full bg-electric-purple font-label text-label-sm uppercase">
-                {booking.bookingCode}
-              </span>
+              <div className="flex flex-wrap items-center gap-xs">
+                <span className="px-xs py-micro rounded-full bg-electric-purple font-label text-label-sm uppercase">
+                  {booking.bookingCode}
+                </span>
+                {usingOfflineCache && (
+                  <span className="px-xs py-micro rounded-full bg-warning text-deep-navy font-label text-label-sm uppercase">
+                    Offline Copy
+                  </span>
+                )}
+              </div>
               <h1 className="font-headline text-title-md text-card-surface mt-micro">
                 {booking.eventTitle}
               </h1>
@@ -200,6 +231,56 @@ export function DigitalTicketPage() {
               Refund Policy Preview
             </span>
             <p className="font-body text-body-sm text-card-surface">{refundPreview.summary}</p>
+          </div>
+
+          {/* Live Day Companion — Leave-by estimate, gate/transit/parking, directions & support */}
+          <div className="w-full p-sm rounded-md bg-navy-surface/80 border border-card-surface/15 text-left flex flex-col gap-xs">
+            <div className="flex items-center justify-between gap-xs">
+              <span className="font-label text-label-sm uppercase text-vibrant-orange inline-flex items-center gap-micro">
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  explore
+                </span>
+                Live Day Companion
+              </span>
+              <span className="font-label text-label-sm text-purple-light">Offline QR ready</span>
+            </div>
+            <p className="font-body text-body-sm text-card-surface">
+              <strong>Suggested arrival (estimate):</strong> Plan to arrive 45–60 min before showtime for smooth QR scanning and security checks.
+            </p>
+            {event?.transitInfo && (
+              <div className="text-caption text-purple-light space-y-micro">
+                {event.transitInfo.metro && <p>Transit: {event.transitInfo.metro}</p>}
+                {event.transitInfo.parking && <p>Parking: {event.transitInfo.parking}</p>}
+                {event.transitInfo.gatePolicy && <p>Gate: {event.transitInfo.gatePolicy}</p>}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-xs pt-micro">
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                  `${booking.venueName}, ${booking.city}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] px-sm rounded-md bg-card-surface text-deep-navy font-label text-label-sm inline-flex items-center gap-micro"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  directions
+                </span>
+                Get Directions
+              </a>
+              <Link
+                to="/reviews"
+                className="min-h-[38px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-label text-label-sm inline-flex items-center"
+              >
+                Post-Event Review
+              </Link>
+              <Link
+                to="/help"
+                className="min-h-[38px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-purple-light font-label text-label-sm inline-flex items-center"
+              >
+                Gate Help
+              </Link>
+            </div>
           </div>
 
           {/* Free Ticket Transfer */}

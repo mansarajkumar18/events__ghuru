@@ -93,11 +93,36 @@ export function MyBookingsPage() {
 
   return (
     <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
-      <div>
-        <h1 className="font-headline text-headline-lg text-main-text">My Bookings</h1>
-        <p className="font-body text-body-md text-muted-text">
-          Upcoming QR tickets, past events, printable GST receipts &amp; refund tracking
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-sm">
+        <div>
+          <h1 className="font-headline text-headline-lg text-main-text">My Ticket Wallet</h1>
+          <p className="font-body text-body-md text-secondary-text">
+            Upcoming QR passes (cached for offline gate access), live-day guide, GST invoices &amp; refunds
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-xs">
+          <Link
+            to="/groups"
+            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-sm text-main-text inline-flex items-center gap-micro hover:border-electric-purple"
+          >
+            <span className="material-symbols-outlined text-[16px] text-purple-deep" aria-hidden="true">
+              groups
+            </span>
+            Group Passes
+          </Link>
+          <Link
+            to="/wishlist"
+            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-sm text-main-text inline-flex items-center hover:border-electric-purple"
+          >
+            Wishlist
+          </Link>
+          <Link
+            to="/profile"
+            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-sm text-main-text inline-flex items-center hover:border-electric-purple"
+          >
+            Coins &amp; Alerts
+          </Link>
+        </div>
       </div>
 
       {/* Tabs */}
