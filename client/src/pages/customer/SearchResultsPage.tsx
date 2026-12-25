@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useCity, CITIES } from '../../context/CityContext';
 import { useAuth } from '../../context/AuthContext';
 import type { EventDoc } from '../../types';
 import { EventCard } from '../../components/ui/EventCard';
+import { ActiveFilterChips, SortSelect } from '../../components/ui/DiscoveryControls';
 import {
   SearchAutocompleteInput,
   recordRecentSearch,
 } from '../../components/ui/SearchAutocompleteInput';
 import { CardSkeleton, EmptyState, ErrorRetry } from '../../components/ui/StateViews';
+import { SavedSearchAlertBox } from '../../components/discovery/SavedSearchAlertBox';
+import { parseNaturalSearchQuery } from '../../lib/naturalSearch';
 
 const QUICK_SEARCHES = ['Anirudh', 'Comedy', 'Food Truck', 'IPL', 'Pottery', 'AI Summit'];
 const CATEGORIES = [
@@ -21,6 +24,13 @@ const CATEGORIES = [
   'Workshops',
   'Tech & Meetups',
   'Arts & Culture',
+];
+const SORT_OPTIONS = [
+  { value: 'recommended', label: 'Recommended' },
+  { value: 'soonest', label: 'Soonest First' },
+  { value: 'price_asc', label: 'Price: Low to High' },
+  { value: 'price_desc', label: 'Price: High to Low' },
+  { value: 'rating', label: 'Highest Rated' },
 ];
 
 export function SearchResultsPage() {
@@ -34,8 +44,12 @@ export function SearchResultsPage() {
   const urlCity = params.get('city');
   const activeCity = urlCity && CITIES.includes(urlCity) ? urlCity : ctxCity;
   const activeCategory = params.get('category') || 'All';
+  const activeMood = params.get('mood') || '';
   const activeBucket = params.get('timeBucket') || '';
-  const activeSort = params.get('sort') || 'popular';
+  const activePriceMax = params.get('priceMax') || '';
+  const activeAllInMax = params.get('allInPriceMax') || '';
+  const activeFreeOnly = params.get('freeOnly') === 'true';
+  const activeSort = params.get('sort') || 'recommended';
 
   const [queryInput, setQueryInput] = useState(urlQ);
   const [events, setEvents] = useState<EventDoc[]>([]);
@@ -50,7 +64,7 @@ export function SearchResultsPage() {
 
   useEffect(() => {
     if (urlCity && CITIES.includes(urlCity) && urlCity !== ctxCity) {
-      setCity(urlCity);
+      setCity(urlCity, { manual: false });
     }
   }, [urlCity]);
 
@@ -71,7 +85,14 @@ export function SearchResultsPage() {
       if (urlQ.trim()) qs.set('q', urlQ.trim());
       if (activeCity && activeCity !== 'All') qs.set('city', activeCity);
       if (activeCategory && activeCategory !== 'All') qs.set('category', activeCategory);
+      if (activeMood) qs.set('mood', activeMood);
       if (activeBucket) qs.set('timeBucket', activeBucket);
+      if (activeFreeOnly) qs.set('freeOnly', 'true');
+      if (activePriceMax) {
+        qs.set('priceMax', activePriceMax);
+        qs.set('priceMaxStrict', 'true');
+      }
+      if (activeAllInMax) qs.set('allInPriceMax', activeAllInMax);
       if (activeSort) qs.set('sort', activeSort);
 
       const [res, wishRes] = await Promise.all([
@@ -94,19 +115,48 @@ export function SearchResultsPage() {
 
   useEffect(() => {
     runSearch();
-  }, [urlQ, activeCity, activeCategory, activeBucket, activeSort, user?.id]);
+  }, [
+    urlQ,
+    activeCity,
+    activeCategory,
+    activeMood,
+    activeBucket,
+    activePriceMax,
+    activeAllInMax,
+    activeFreeOnly,
+    activeSort,
+    user?.id,
+  ]);
+
+  const applyNaturalSearch = (rawTerm: string) => {
+    const clean = rawTerm.trim();
+    if (clean) recordRecentSearch(clean);
+    const parsed = parseNaturalSearchQuery(clean);
+    if (parsed.hasStructuredIntent) {
+      updateParams({
+        q: parsed.cleanKeyword || null,
+        city: parsed.city || activeCity,
+        category: parsed.category || null,
+        mood: parsed.mood || null,
+        timeBucket: parsed.timeBucket || null,
+        freeOnly: parsed.freeOnly ? 'true' : null,
+        priceMax: parsed.priceMax !== undefined ? String(parsed.priceMax) : null,
+        priceMaxStrict: parsed.priceMaxStrict ? 'true' : null,
+      });
+      if (parsed.city) setCity(parsed.city, { manual: true });
+      return;
+    }
+    updateParams({ q: clean || null });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const term = queryInput.trim();
-    if (term) recordRecentSearch(term);
-    updateParams({ q: term || null });
+    applyNaturalSearch(queryInput);
   };
 
   const handlePickSuggestion = (term: string) => {
-    recordRecentSearch(term);
     setQueryInput(term);
-    updateParams({ q: term });
+    applyNaturalSearch(term);
   };
 
   const handleToggleWishlist = async (eventId: string) => {
@@ -121,38 +171,69 @@ export function SearchResultsPage() {
     );
   };
 
-  const activeChips: Array<{ key: string; label: string; onClear: () => void }> = [];
-  if (urlQ) {
-    activeChips.push({
-      key: 'q',
-      label: `"${urlQ}"`,
-      onClear: () => {
-        setQueryInput('');
-        updateParams({ q: null });
-      },
-    });
-  }
-  if (activeCategory !== 'All') {
-    activeChips.push({
-      key: 'category',
-      label: activeCategory,
-      onClear: () => updateParams({ category: null }),
-    });
-  }
-  if (activeBucket) {
-    activeChips.push({
-      key: 'timeBucket',
-      label:
-        activeBucket === 'THIS_WEEKEND'
-          ? 'This Weekend'
-          : activeBucket === 'TODAY'
-            ? 'Today'
-            : activeBucket === 'TOMORROW'
-              ? 'Tomorrow'
-              : activeBucket,
-      onClear: () => updateParams({ timeBucket: null }),
-    });
-  }
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+    if (urlQ) {
+      chips.push({
+        key: 'q',
+        label: `"${urlQ}"`,
+        onRemove: () => {
+          setQueryInput('');
+          updateParams({ q: null });
+        },
+      });
+    }
+    if (activeCategory !== 'All') {
+      chips.push({
+        key: 'category',
+        label: activeCategory,
+        onRemove: () => updateParams({ category: null }),
+      });
+    }
+    if (activeMood) {
+      chips.push({
+        key: 'mood',
+        label: activeMood,
+        onRemove: () => updateParams({ mood: null }),
+      });
+    }
+    if (activeBucket) {
+      chips.push({
+        key: 'timeBucket',
+        label:
+          activeBucket === 'THIS_WEEKEND'
+            ? 'This Weekend'
+            : activeBucket === 'TODAY'
+              ? 'Today / Tonight'
+              : activeBucket === 'TOMORROW'
+                ? 'Tomorrow'
+                : activeBucket,
+        onRemove: () => updateParams({ timeBucket: null }),
+      });
+    }
+    if (activeFreeOnly) {
+      chips.push({
+        key: 'freeOnly',
+        label: 'Free Events',
+        onRemove: () => updateParams({ freeOnly: null }),
+      });
+    }
+    if (activePriceMax) {
+      chips.push({
+        key: 'priceMax',
+        label: `Under ₹${activePriceMax}`,
+        onRemove: () => updateParams({ priceMax: null, priceMaxStrict: null }),
+      });
+    }
+    if (activeAllInMax) {
+      chips.push({
+        key: 'allInPriceMax',
+        label: `All-in ≤ ₹${activeAllInMax}`,
+        onRemove: () => updateParams({ allInPriceMax: null }),
+      });
+    }
+    return chips;
+  }, [urlQ, activeCategory, activeMood, activeBucket, activeFreeOnly, activePriceMax, activeAllInMax]);
 
   return (
     <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
@@ -162,40 +243,39 @@ export function SearchResultsPage() {
         </h1>
         <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-xs max-w-3xl">
           <div className="flex-1 flex items-center gap-xs bg-card-surface border border-border-line rounded-md px-sm h-[52px] min-w-0">
-            <span className="material-symbols-outlined text-muted-text shrink-0" aria-hidden="true">
+            <span className="material-symbols-outlined text-secondary-text shrink-0" aria-hidden="true">
               search
             </span>
             <SearchAutocompleteInput
               value={queryInput}
               onChange={setQueryInput}
               city={activeCity}
-              placeholder="Search artists, venues, categories, neighborhoods..."
+              placeholder='Try "comedy tonight under 500", artist, venue...'
               onPickQuery={handlePickSuggestion}
             />
           </div>
           <button
             type="submit"
-            className="min-h-[52px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition shrink-0"
+            className="min-h-[52px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:bg-purple-deep transition shrink-0"
           >
             Search
           </button>
         </form>
 
         <div className="flex flex-wrap items-center gap-xs">
-          <span className="font-label text-label-sm uppercase text-muted-text">Popular:</span>
+          <span className="font-label text-label-sm uppercase text-secondary-text">Popular:</span>
           {QUICK_SEARCHES.map((term) => (
             <button
               key={term}
               type="button"
               onClick={() => handlePickSuggestion(term)}
-              className="min-h-[36px] px-sm rounded-full bg-card-surface border border-border-line font-label text-label-md hover:border-electric-purple"
+              className="min-h-[38px] px-sm rounded-full bg-card-surface border border-border-line font-label text-label-sm hover:border-electric-purple"
             >
               {term}
             </button>
           ))}
         </div>
 
-        {/* Inline Filters: Category, Date, Sort */}
         <div className="flex flex-wrap items-center gap-xs pt-xs">
           <select
             aria-label="Filter by category"
@@ -203,7 +283,7 @@ export function SearchResultsPage() {
             onChange={(e) =>
               updateParams({ category: e.target.value === 'All' ? null : e.target.value })
             }
-            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-md text-main-text"
+            className="min-h-[44px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-md text-main-text"
           >
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
@@ -216,7 +296,7 @@ export function SearchResultsPage() {
             aria-label="Filter by date"
             value={activeBucket}
             onChange={(e) => updateParams({ timeBucket: e.target.value || null })}
-            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-md text-main-text"
+            className="min-h-[44px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-md text-main-text"
           >
             <option value="">Any Date</option>
             <option value="TODAY">Today / Tonight</option>
@@ -225,40 +305,20 @@ export function SearchResultsPage() {
             <option value="THIS_MONTH">This Month</option>
           </select>
 
-          <select
-            aria-label="Sort search results"
+          <SortSelect
             value={activeSort}
-            onChange={(e) =>
-              updateParams({ sort: e.target.value === 'popular' ? null : e.target.value })
-            }
-            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-md text-main-text"
-          >
-            <option value="popular">Most Popular</option>
-            <option value="price_asc">Price: Low to High</option>
-            <option value="price_desc">Price: High to Low</option>
-            <option value="rating">Highest Rated</option>
-          </select>
+            onChange={(next) => updateParams({ sort: next === 'recommended' ? null : next })}
+            options={SORT_OPTIONS}
+          />
         </div>
 
-        {activeChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-xs">
-            <span className="font-label text-label-sm uppercase text-muted-text">Active:</span>
-            {activeChips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                onClick={chip.onClear}
-                aria-label={`Remove ${chip.label}`}
-                className="min-h-[34px] pl-sm pr-xs rounded-full bg-purple-light text-electric-purple font-label text-label-sm inline-flex items-center gap-micro"
-              >
-                <span>{chip.label}</span>
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
+        <ActiveFilterChips
+          chips={activeChips}
+          onClearAll={() => {
+            setQueryInput('');
+            setParams(activeCity !== 'All' ? { city: activeCity } : {});
+          }}
+        />
       </div>
 
       {typoCorrectedFrom && !loading && (
@@ -283,14 +343,14 @@ export function SearchResultsPage() {
       {loading ? (
         <CardSkeleton count={3} />
       ) : events.length === 0 ? (
-        <div className="flex flex-col items-center gap-sm">
+        <div className="flex flex-col gap-md">
           <EmptyState
             icon="search_off"
             title="No matching events found"
             message={
               activeCity !== 'All'
-                ? `We couldn't find live matches${urlQ ? ` for "${urlQ}"` : ''} in ${activeCity}. Try clearing search filters or browsing All Cities.`
-                : `We couldn't find live matches${urlQ ? ` for "${urlQ}"` : ''}. Try another keyword or browse upcoming shows.`
+                ? `We couldn't find live matches${urlQ ? ` for "${urlQ}"` : ''} in ${activeCity}. Try clearing filters or searching across India.`
+                : `We couldn't find live matches${urlQ ? ` for "${urlQ}"` : ''}. Save an alert below and we will notify you first.`
             }
             ctaLabel="Clear Search & Filters"
             onAction={() => {
@@ -298,21 +358,41 @@ export function SearchResultsPage() {
               setParams(activeCity !== 'All' ? { city: activeCity } : {});
             }}
           />
-          {activeCity !== 'All' && (
-            <button
-              type="button"
-              onClick={() => {
-                setCity('All');
-                updateParams({ city: 'All' });
-              }}
-              className="font-label text-label-md text-electric-purple hover:underline"
-            >
-              Search across All Cities in India →
-            </button>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-xs">
+            {activeCity !== 'All' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCity('All', { manual: true });
+                  updateParams({ city: 'All' });
+                }}
+                className="min-h-[44px] px-md rounded-md border border-border-line bg-card-surface font-label text-label-md text-purple-deep hover:border-electric-purple"
+              >
+                Search Across All Cities →
+              </button>
+            )}
+            {activeBucket && (
+              <button
+                type="button"
+                onClick={() => updateParams({ timeBucket: null })}
+                className="min-h-[44px] px-md rounded-md border border-border-line bg-card-surface font-label text-label-md text-main-text hover:border-electric-purple"
+              >
+                Try Any Date
+              </button>
+            )}
+          </div>
+          <SavedSearchAlertBox
+            city={activeCity}
+            category={activeCategory}
+            mood={activeMood || null}
+            queryText={urlQ || null}
+            maxPriceInr={activeAllInMax ? Number(activeAllInMax) : activePriceMax ? Number(activePriceMax) : null}
+            defaultEmail={user?.email}
+            heading="Capture this demand — notify me when live"
+          />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-md items-stretch">
           {events.map((ev) => (
             <EventCard
               key={ev._id}

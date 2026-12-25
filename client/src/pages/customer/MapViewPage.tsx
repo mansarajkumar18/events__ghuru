@@ -14,6 +14,7 @@ const RADIUS_OPTIONS = [
   { value: '5', label: 'Within 5 km' },
   { value: '15', label: 'Within 15 km' },
   { value: '30', label: 'Within 30 km' },
+  { value: '50', label: 'Within 50 km' },
 ];
 
 interface MarkerCluster {
@@ -214,10 +215,10 @@ export function MapViewPage() {
           : formatInr(allIn);
 
       const pillClasses = isCluster
-        ? 'bg-[#0B1026] text-white border-2 border-[#7C3AED] shadow-lg'
+        ? 'bg-deep-navy text-card-surface border-2 border-electric-purple shadow-lg'
         : isSelected
-          ? 'bg-[#7C3AED] text-white border-2 border-white shadow-xl scale-110'
-          : 'bg-white text-[#0B1026] border border-[#0B1026]/20 shadow-md hover:border-[#7C3AED]';
+          ? 'bg-electric-purple text-card-surface border-2 border-card-surface shadow-lg scale-110'
+          : 'bg-card-surface text-deep-navy border border-deep-navy/20 shadow-md hover:border-electric-purple';
 
       const icon = L.divIcon({
         className: 'eg-map-pin-wrapper',
@@ -402,6 +403,16 @@ export function MapViewPage() {
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-md items-start">
+          {/* Thin-data / radius status strip */}
+          <div className="lg:col-span-12 flex flex-wrap items-center justify-between gap-xs px-sm py-xs rounded-md bg-card-surface border border-border-line font-label text-label-sm text-secondary-text">
+            <span className="tabular-nums text-main-text">
+              Showing {events.length} live venue{events.length === 1 ? '' : 's'}
+              {activeCity !== 'All' ? ` in ${activeCity}` : ' across India'}
+              {userCoords && radiusKm ? ` within ${radiusKm} km` : ''}
+            </span>
+            <span>Hover or tap a venue card to sync its pin on the map</span>
+          </div>
+
           {/* Left Synced List */}
           <div className="lg:col-span-5 flex flex-col gap-sm max-h-[600px] overflow-y-auto pr-xs order-2 lg:order-1">
             {events.map((ev) => (
@@ -411,6 +422,7 @@ export function MapViewPage() {
                   cardRefs.current[ev._id] = el;
                 }}
                 type="button"
+                onMouseEnter={() => setSelectedId(ev._id)}
                 onClick={() => handleSelectEventCard(ev)}
                 className={`text-left bg-card-surface rounded-lg p-sm border transition flex gap-sm ${
                   selected?._id === ev._id

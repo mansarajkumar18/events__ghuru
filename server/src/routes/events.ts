@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/postgres.js';
-import { optionalAuth, type AuthRequest } from '../middleware/auth.js';
+import { authenticate, optionalAuth, type AuthRequest } from '../middleware/auth.js';
 import { isBannerScheduledActive, computeOrderFeeSnapshot } from '../services/settingsService.js';
 import { asJsonArray, asJsonObject, withMongoId, withMongoIds } from '../utils/prismaCompat.js';
 import {
@@ -301,27 +301,76 @@ router.post('/alerts', optionalAuth, async (req: AuthRequest, res, next) => {
       return;
     }
 
-    const alert = await prisma.savedSearchAlert.create({
-      data: {
-        userId: req.user?.id ?? null,
+    const existingAlert = await prisma.savedSearchAlert.findFirst({
+      where: {
         email,
         city: alertCity,
         category,
         mood,
-        queryText,
         maxPriceInr,
       },
     });
+    const alert =
+      existingAlert ??
+      (await prisma.savedSearchAlert.create({
+        data: {
+          userId: req.user?.id ?? null,
+          email,
+          city: alertCity,
+          category,
+          mood,
+          queryText,
+          maxPriceInr,
+        },
+      }));
 
-    res.status(201).json({
+    res.status(existingAlert ? 200 : 201).json({
       saved: true,
+      deduplicated: Boolean(existingAlert),
       alert: {
         id: alert.id,
         city: alert.city,
         category: alert.category,
         mood: alert.mood,
+        maxPriceInr: alert.maxPriceInr,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/alerts/my', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const email = req.user!.email.toLowerCase();
+    const alerts = await prisma.savedSearchAlert.findMany({
+      where: {
+        OR: [{ userId: req.user!.id }, { email }],
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    res.json({ alerts });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/alerts/:id', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const alertId = String(req.params.id);
+    const email = req.user!.email.toLowerCase();
+    const existing = await prisma.savedSearchAlert.findUnique({ where: { id: alertId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Alert not found' });
+      return;
+    }
+    if (existing.userId !== req.user!.id && existing.email !== email) {
+      res.status(403).json({ error: 'Not authorized to remove this alert' });
+      return;
+    }
+    await prisma.savedSearchAlert.delete({ where: { id: alertId } });
+    res.json({ deleted: true, id: alertId });
   } catch (err) {
     next(err);
   }
@@ -491,9 +540,27 @@ router.get('/suggestions', async (req, res, next) => {
       )
     ).slice(0, 4);
 
+    const venues = Array.from(
+      new Set(
+        matched
+          .filter((e) => e.venueName.toLowerCase().includes(qLower) || matched.length <= 4)
+          .map((e) => `${e.venueName}, ${e.city}`)
+      )
+    ).slice(0, 4);
+
+    const organizers = Array.from(
+      new Set(
+        matched
+          .filter((e) => e.organizerName.toLowerCase().includes(qLower) || matched.length <= 4)
+          .map((e) => e.organizerName)
+      )
+    ).slice(0, 4);
+
     res.json({
       suggestions: matched.slice(0, 6),
       categories,
+      venues,
+      organizers,
       trending,
       typoCorrected,
       parsedIntent: parsedIntent.hasStructuredIntent ? parsedIntent : null,
@@ -507,6 +574,7 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
   try {
     const {
       city,
+      cities,
       category,
       q,
       mood,
@@ -514,8 +582,10 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
       dateFrom,
       dateTo,
       priceMax,
+      allInPriceMax,
       priceMaxStrict,
       freeOnly,
+      verifiedOnly,
       featured,
       trending,
       includeEnded,
@@ -547,7 +617,16 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
       andClauses.push({ OR: [{ startAt: null }, { startAt: { gt: now } }] });
     }
 
-    if (city && city !== 'All') {
+    const parsedCities =
+      typeof cities === 'string' && cities.trim()
+        ? cities
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => s && s !== 'All')
+        : [];
+    if (parsedCities.length > 0) {
+      where.city = { in: parsedCities };
+    } else if (city && city !== 'All') {
       where.city = String(city);
     }
     if (category && category !== 'All') {
@@ -555,6 +634,9 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
     }
     if (mood) {
       where.moodTags = { has: String(mood) };
+    }
+    if (verifiedOnly === 'true') {
+      where.organizerVerified = true;
     }
 
     const dateFromStr = typeof dateFrom === 'string' && dateFrom ? dateFrom : undefined;
@@ -623,6 +705,7 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
     if (sort === 'price_desc') orderBy = { minPriceInr: 'desc' };
     if (sort === 'rating') orderBy = { ratingAvg: 'desc' };
     if (sort === 'newest') orderBy = { createdAt: 'desc' };
+    if (sort === 'soonest') orderBy = { startAt: 'asc' };
 
     let [rawEvents, cfg] = await Promise.all([
       prisma.event.findMany({
@@ -738,11 +821,67 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
       };
     });
 
+    const parsedAllInMax =
+      allInPriceMax !== undefined && allInPriceMax !== '' ? Number(allInPriceMax) : NaN;
+    if (Number.isFinite(parsedAllInMax) && parsedAllInMax >= 0) {
+      events = events.filter((ev) => ev.minAllInPriceInr <= parsedAllInMax);
+    }
     if (hasUserCoords && Number.isFinite(maxRadius) && maxRadius > 0) {
       events = events.filter((ev) => ev.distanceKm !== null && ev.distanceKm <= maxRadius);
     }
     if (sort === 'distance' && hasUserCoords) {
       events.sort((a, b) => (a.distanceKm ?? 99999) - (b.distanceKm ?? 99999));
+    } else if (sort === 'recommended') {
+      const preferredCity = typeof city === 'string' && city !== 'All' ? city : parsedCities[0] || '';
+      const score = (ev: (typeof events)[number]) => {
+        let s = 0;
+        if (preferredCity && ev.city === preferredCity) s += 25;
+        if (ev.startAt) {
+          const daysOut = (new Date(ev.startAt).getTime() - now.getTime()) / 86400000;
+          if (daysOut >= 0 && daysOut <= 7) s += 20;
+          else if (daysOut <= 21) s += 10;
+        }
+        if (ev.organizerVerified) s += 10;
+        if (ev.trending) s += 8;
+        if (ev.featured) s += 6;
+        if (ev.ratingCount > 0) s += ev.ratingAvg * 2;
+        if (ev.minAllInPriceInr === 0 || ev.minAllInPriceInr <= 600) s += 5;
+        return s;
+      };
+      events.sort((a, b) => score(b) - score(a));
+    } else if (sort === 'soonest') {
+      events.sort((a, b) => {
+        const ta = a.startAt ? new Date(a.startAt).getTime() : Number.MAX_SAFE_INTEGER;
+        const tb = b.startAt ? new Date(b.startAt).getTime() : Number.MAX_SAFE_INTEGER;
+        return ta - tb;
+      });
+    } else if (sort === 'rating') {
+      events.sort((a, b) => b.ratingAvg - a.ratingAvg || b.ratingCount - a.ratingCount);
+    }
+
+    const rankingExplanation =
+      sort === 'recommended'
+        ? 'Ranked by city match, date proximity, verified organizer trust, trending activity, verified rating, and price fit. No paid placement.'
+        : null;
+
+    // Live facet counts reconciled against the active live bookable catalogue
+    const allLiveForFacets = await prisma.event.findMany({
+      where: buildLiveEventWhere({ now, excludeDemo }),
+      select: { city: true, category: true, moodTags: true, minPriceInr: true, organizerVerified: true },
+    });
+    const cityCounts: Record<string, number> = {};
+    const categoryCounts: Record<string, number> = {};
+    const moodCounts: Record<string, number> = {};
+    let freeCount = 0;
+    let verifiedCount = 0;
+    for (const row of allLiveForFacets) {
+      cityCounts[row.city] = (cityCounts[row.city] || 0) + 1;
+      categoryCounts[row.category] = (categoryCounts[row.category] || 0) + 1;
+      for (const m of row.moodTags) {
+        moodCounts[m] = (moodCounts[m] || 0) + 1;
+      }
+      if (row.minPriceInr === 0) freeCount += 1;
+      if (row.organizerVerified) verifiedCount += 1;
     }
 
     const ua = req.header('user-agent') || '';
@@ -779,7 +918,20 @@ router.get('/', optionalAuth, async (req: AuthRequest, res, next) => {
       }).catch(() => {});
     }
 
-    res.json({ events, total: events.length, typoCorrectedFrom });
+    res.json({
+      events,
+      total: events.length,
+      typoCorrectedFrom,
+      rankingExplanation,
+      facetCounts: {
+        totalLive: allLiveForFacets.length,
+        byCity: cityCounts,
+        byCategory: categoryCounts,
+        byMood: moodCounts,
+        freeCount,
+        verifiedCount,
+      },
+    });
   } catch (err) {
     next(err);
   }

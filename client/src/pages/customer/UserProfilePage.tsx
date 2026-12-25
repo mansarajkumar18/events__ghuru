@@ -5,6 +5,7 @@ import { apiFetch } from '../../lib/api';
 import { CITIES } from '../../context/CityContext';
 import { formatDateTime } from '../../lib/format';
 import { EmptyState } from '../../components/ui/StateViews';
+import { SavedSearchAlertsManager } from '../../components/discovery/SavedSearchAlertBox';
 import type { CoinTransactionDoc, User } from '../../types';
 
 const INTEREST_OPTIONS = [
@@ -360,6 +361,8 @@ export function UserProfilePage() {
                 Add Saved Attendee
               </button>
             </form>
+
+            <SavedSearchAlertsManager />
 
             <div className="flex flex-wrap gap-xs pt-xs border-t border-border-line">
               <Link

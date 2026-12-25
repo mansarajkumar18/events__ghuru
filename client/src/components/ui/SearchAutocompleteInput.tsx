@@ -16,6 +16,8 @@ interface SuggestionEvent {
 interface SuggestionsResponse {
   suggestions: SuggestionEvent[];
   categories: string[];
+  venues?: string[];
+  organizers?: string[];
   trending: Array<{ id: string; slug: string; title: string; category: string; city: string }>;
   typoCorrected?: boolean;
   parsedIntent?: ParsedNaturalQuery | null;
@@ -213,6 +215,57 @@ export function SearchAutocompleteInput({
                   </span>
                 </Link>
               ))}
+            </div>
+          )}
+
+          {data && (data.venues?.length || 0) > 0 && hasTyped && (
+            <div className="px-sm py-xs border-t border-border-line flex flex-col gap-micro">
+              <span className="font-label text-label-sm uppercase text-secondary-text">Venues</span>
+              <div className="flex flex-wrap gap-xs">
+                {data.venues!.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => {
+                      const venueOnly = v.split(',')[0].trim();
+                      onChange(venueOnly);
+                      setOpen(false);
+                      onPickQuery(venueOnly);
+                    }}
+                    className="min-h-[34px] px-xs rounded-full bg-page-bg border border-border-line font-label text-label-sm text-main-text inline-flex items-center gap-micro hover:border-electric-purple"
+                  >
+                    <span className="material-symbols-outlined text-[14px] text-electric-purple" aria-hidden="true">
+                      location_on
+                    </span>
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {data && (data.organizers?.length || 0) > 0 && hasTyped && (
+            <div className="px-sm py-xs border-t border-border-line flex flex-col gap-micro">
+              <span className="font-label text-label-sm uppercase text-secondary-text">Organizers</span>
+              <div className="flex flex-wrap gap-xs">
+                {data.organizers!.map((org) => (
+                  <button
+                    key={org}
+                    type="button"
+                    onClick={() => {
+                      onChange(org);
+                      setOpen(false);
+                      onPickQuery(org);
+                    }}
+                    className="min-h-[34px] px-xs rounded-full bg-page-bg border border-border-line font-label text-label-sm text-main-text inline-flex items-center gap-micro hover:border-electric-purple"
+                  >
+                    <span className="material-symbols-outlined text-[14px] text-success" aria-hidden="true">
+                      verified
+                    </span>
+                    {org}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
