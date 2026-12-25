@@ -39,6 +39,8 @@ const BookingsAttendeesPage = lazy(() => import('./pages/organizer/BookingsAtten
 const QrScannerPage = lazy(() => import('./pages/organizer/QrScannerPage').then((m) => ({ default: m.QrScannerPage })));
 const RefundsPayoutsPage = lazy(() => import('./pages/organizer/RefundsPayoutsPage').then((m) => ({ default: m.RefundsPayoutsPage })));
 const ForOrganizersPage = lazy(() => import('./pages/organizer/ForOrganizersPage').then((m) => ({ default: m.ForOrganizersPage })));
+const GroupListPage = lazy(() => import('./pages/customer/GroupListPage').then((m) => ({ default: m.GroupListPage })));
+const GroupGhuruPage = lazy(() => import('./pages/customer/GroupGhuruPage').then((m) => ({ default: m.GroupGhuruPage })));
 
 // Lazy-loaded Legal & Trust Pages
 const AboutPage = lazy(() => import('./pages/legal/TrustPages').then((m) => ({ default: m.AboutPage })));
@@ -107,6 +109,8 @@ export default function App() {
                 <Route path="/profile" element={<CustomerLayout><RequireAuth><UserProfilePage /></RequireAuth></CustomerLayout>} />
                 <Route path="/notifications" element={<CustomerLayout><RequireAuth><NotificationsPage /></RequireAuth></CustomerLayout>} />
                 <Route path="/reviews" element={<CustomerLayout><ReviewsRatingsPage /></CustomerLayout>} />
+                <Route path="/groups" element={<CustomerLayout><GroupListPage /></CustomerLayout>} />
+                <Route path="/groups/:code" element={<CustomerLayout><GroupGhuruPage /></CustomerLayout>} />
 
                 {/* Public Organizer Onboarding & Legal/Trust Pages */}
                 <Route path="/for-organizers" element={<CustomerLayout><ForOrganizersPage /></CustomerLayout>} />

@@ -1024,3 +1024,42 @@ model SavedSearchAlert {
   @@index([city, category])
   @@index([email])
 }
+
+model GroupOuting {
+  id                String        @id @default(cuid())
+  code              String        @unique
+  eventId           String
+  hostUserId        String
+  name              String
+  payMode           String        @default("SPLIT")
+  status            String        @default("VOTING")
+  maxMembers        Int           @default(8)
+  lockedOption      String?
+  paymentDeadlineAt DateTime
+  inviteRevoked     Boolean       @default(false)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  members           GroupMember[]
+
+  @@index([hostUserId])
+  @@index([eventId])
+}
+
+model GroupMember {
+  id             String      @id @default(cuid())
+  groupId        String
+  group          GroupOuting @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId         String?
+  name           String
+  email          String
+  isHost         Boolean     @default(false)
+  votedOption    String?
+  shareAmountInr Int         @default(0)
+  paymentStatus  String      @default("PENDING")
+  paidAt         DateTime?
+  joinedAt       DateTime    @default(now())
+
+  @@unique([groupId, email])
+  @@index([groupId])
+}

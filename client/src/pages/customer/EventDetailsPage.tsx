@@ -521,6 +521,16 @@ export function EventDetailsPage() {
                 Share
               </button>
 
+              <Link
+                to={`/groups?event=${event._id}`}
+                className="min-h-[48px] px-md rounded-md bg-navy-surface border border-card-surface/20 text-card-surface font-label text-label-md inline-flex items-center gap-micro hover:border-electric-purple transition"
+              >
+                <span className="material-symbols-outlined text-[18px] text-purple-light" aria-hidden="true">
+                  groups
+                </span>
+                Group Ghuru
+              </Link>
+
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(
                   `${event.title} — ${event.dateDisplay} at ${event.venueName}, ${event.city} ${window.location.origin}/events/${event.slug}`

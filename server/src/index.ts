@@ -13,6 +13,7 @@ import userRoutes from './routes/users.js';
 import organizerRoutes from './routes/organizer.js';
 import adminRoutes from './routes/admin.js';
 import webhookRoutes from './routes/webhooks.js';
+import groupRoutes from './routes/groups.js';
 import { startScheduledReportsRunner } from './services/reportExportService.js';
 
 function buildCorsOptions(): cors.CorsOptions {
@@ -114,6 +115,7 @@ export function createApp() {
   app.use('/api/organizer', organizerRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/webhooks', webhookRoutes);
+  app.use('/api/groups', groupRoutes);
 
   app.get('/sitemap.xml', async (req, res, next) => {
     try {
