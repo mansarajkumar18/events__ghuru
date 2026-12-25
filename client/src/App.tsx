@@ -41,6 +41,7 @@ const RefundsPayoutsPage = lazy(() => import('./pages/organizer/RefundsPayoutsPa
 const ForOrganizersPage = lazy(() => import('./pages/organizer/ForOrganizersPage').then((m) => ({ default: m.ForOrganizersPage })));
 const GroupListPage = lazy(() => import('./pages/customer/GroupListPage').then((m) => ({ default: m.GroupListPage })));
 const GroupGhuruPage = lazy(() => import('./pages/customer/GroupGhuruPage').then((m) => ({ default: m.GroupGhuruPage })));
+const PlanMyWeekendPage = lazy(() => import('./pages/customer/PlanMyWeekendPage').then((m) => ({ default: m.PlanMyWeekendPage })));
 
 // Lazy-loaded Legal & Trust Pages
 const AboutPage = lazy(() => import('./pages/legal/TrustPages').then((m) => ({ default: m.AboutPage })));
@@ -111,6 +112,7 @@ export default function App() {
                 <Route path="/reviews" element={<CustomerLayout><ReviewsRatingsPage /></CustomerLayout>} />
                 <Route path="/groups" element={<CustomerLayout><GroupListPage /></CustomerLayout>} />
                 <Route path="/groups/:code" element={<CustomerLayout><GroupGhuruPage /></CustomerLayout>} />
+                <Route path="/plan" element={<CustomerLayout><PlanMyWeekendPage /></CustomerLayout>} />
 
                 {/* Public Organizer Onboarding & Legal/Trust Pages */}
                 <Route path="/for-organizers" element={<CustomerLayout><ForOrganizersPage /></CustomerLayout>} />
