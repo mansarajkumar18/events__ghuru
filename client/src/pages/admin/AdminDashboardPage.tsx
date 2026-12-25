@@ -160,6 +160,25 @@ export function AdminDashboardPage() {
   const [healthError, setHealthError] = useState('');
 
   const [exporting, setExporting] = useState(false);
+  const [density, setDensity] = useState<'comfortable' | 'compact'>(() => {
+    try {
+      return localStorage.getItem('eg_admin_density_v1') === 'compact' ? 'compact' : 'comfortable';
+    } catch {
+      return 'comfortable';
+    }
+  });
+
+  const toggleDensity = () => {
+    setDensity((prev) => {
+      const next = prev === 'comfortable' ? 'compact' : 'comfortable';
+      try {
+        localStorage.setItem('eg_admin_density_v1', next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     apiFetch<FilterOptions>('/admin/dashboard/filters')
@@ -284,155 +303,197 @@ export function AdminDashboardPage() {
   const refundChg = formatChange(kpiData?.deltas?.refundsInr, true);
 
   const filterLinkSuffix = `${filters.city !== 'All' ? `&city=${encodeURIComponent(filters.city)}` : ''}`;
+  const totalQueueCount = queueItems.reduce((sum, item) => sum + (item.count || 0), 0);
+  const gridGapClass = density === 'compact' ? 'gap-sm' : 'gap-md';
 
   return (
     <AdminLayout>
-      <DashboardControls
-        filters={filters}
-        options={options}
-        orgSearch={orgSearch}
-        onOrgSearchChange={setOrgSearch}
-        onChange={updateFilters}
-        onRefresh={refreshAll}
-        onExportCsv={handleExportCsv}
-        exporting={exporting}
-        lastUpdatedAt={kpiData?.lastUpdatedAt}
-        permissions={user?.permissions || []}
-        isSuperAdmin={user?.adminSubRole === 'SUPER_ADMIN'}
-      />
+      <div className={density === 'compact' ? 'flex flex-col gap-sm' : 'flex flex-col gap-md'}>
+        <DashboardControls
+          filters={filters}
+          options={options}
+          orgSearch={orgSearch}
+          onOrgSearchChange={setOrgSearch}
+          onChange={updateFilters}
+          onRefresh={refreshAll}
+          onExportCsv={handleExportCsv}
+          exporting={exporting}
+          lastUpdatedAt={kpiData?.lastUpdatedAt}
+          permissions={user?.permissions || []}
+          isSuperAdmin={user?.adminSubRole === 'SUPER_ADMIN'}
+        />
 
-      {/* Real System & Money Health */}
-      <SystemHealthSection
-        health={health}
-        loading={healthLoading}
-        error={healthError}
-        onRetry={fetchHealth}
-      />
-
-      {/* KPI Section */}
-      {kpiError ? (
-        <div className="flex flex-col gap-sm">
-          <ErrorRetry message={kpiError} onRetry={fetchKpis} />
-          {kpiError.toLowerCase().includes('auth') && (
-            <Link
-              to="/admin/login"
-              className="w-fit min-h-[44px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-md inline-flex items-center"
+        {/* 10-Second Cockpit Status & Density Bar */}
+        <div className="bg-card-surface border border-border-line rounded-lg px-md py-sm flex flex-wrap items-center justify-between gap-sm">
+          <div className="flex flex-wrap items-center gap-sm">
+            <span
+              className={`px-sm py-micro rounded-full font-label text-label-sm ${
+                totalQueueCount > 0
+                  ? 'bg-warning/15 text-main-text border border-warning/40'
+                  : 'bg-success/15 text-success border border-success/30'
+              }`}
             >
-              Go to Admin 2FA Login
+              {totalQueueCount > 0
+                ? `${totalQueueCount} action item${totalQueueCount === 1 ? '' : 's'} need attention`
+                : 'All queues clear'}
+            </span>
+            <span className="font-body text-body-sm text-muted-text">
+              Press <kbd className="px-xs py-micro rounded border border-border-line bg-page-bg font-label text-label-sm">Ctrl+K</kbd> for quick jump
+            </span>
+          </div>
+          <div className="flex items-center gap-xs">
+            <button
+              type="button"
+              onClick={toggleDensity}
+              className="min-h-[40px] px-sm rounded-md border border-border-line bg-page-bg text-main-text font-label text-label-sm inline-flex items-center gap-xs hover:border-electric-purple"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                {density === 'compact' ? 'view_agenda' : 'view_headline'}
+              </span>
+              {density === 'compact' ? 'Compact View' : 'Comfortable View'}
+            </button>
+            <Link
+              to="/admin/analytics"
+              className="min-h-[40px] px-sm rounded-md bg-deep-navy text-card-surface font-label text-label-sm inline-flex items-center gap-xs"
+            >
+              Analytics Radar
             </Link>
-          )}
+          </div>
         </div>
-      ) : kpiLoading && !k ? (
-        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-md">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="h-32 bg-card-surface border border-border-line rounded-lg animate-pulse" />
-          ))}
-        </section>
-      ) : (
-        k && (
-          <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-md">
-            <KpiCard
-              label="Gross GMV (Incl. Fees & GST)"
-              value={formatInrRaw(k.grossGmvInr)}
-              subtitle={`Net GMV: ${formatInrRaw(k.netGmvInr)}`}
-              delta={gmvChg.text}
-              deltaTone={gmvChg.tone}
-              series={(perfData?.revenueTrend || []).map((r) => r.gmvInr)}
-              to={`/admin/payments?range=${filters.range}${filterLinkSuffix}`}
-            />
-            <KpiCard
-              label="Net Platform Revenue"
-              value={formatInrRaw(k.netPlatformRevenueInr)}
-              subtitle={`GST Collected ${formatInrRaw(k.gstCollectedInr)} • Payable ${formatInrRaw(k.gstPayableInr)}`}
-              delta={netRevChg.text}
-              deltaTone={netRevChg.tone}
-              stroke="#7C3AED"
-              series={(perfData?.revenueTrend || []).map((r) => r.netRevenueInr)}
-              to={`/admin/analytics?range=${filters.range}${filterLinkSuffix}`}
-            />
-            <KpiCard
-              label="Tickets Sold & Orders"
-              value={`${k.ticketsSold.toLocaleString('en-IN')} / ${k.successfulOrders.toLocaleString('en-IN')}`}
-              subtitle={`AOV ${formatInrRaw(k.aovInr)} (${aovChg.text})`}
-              delta={`Tickets: ${ticketChg.text}`}
-              deltaTone={ticketChg.tone}
-              stroke="#FF6B1A"
-              series={(perfData?.revenueTrend || []).map((r) => r.orders)}
-              to={`/admin/payments?status=CAPTURED&range=${filters.range}${filterLinkSuffix}`}
-            />
-            <KpiCard
-              label="Payment Success Rate"
-              value={k.paymentSuccessRatePct !== null ? `${k.paymentSuccessRatePct}%` : 'No attempts'}
-              subtitle={`${k.succeededPayments}/${k.attemptedPayments} attempts captured`}
-              delta={`Orders: ${orderChg.text}`}
-              deltaTone={orderChg.tone}
-              to={`/admin/payments?range=${filters.range}${filterLinkSuffix}`}
-            />
-            <KpiCard
-              label="Active / Live Events"
-              value={k.liveEventsCount.toLocaleString('en-IN')}
-              subtitle={`Today: ${k.startingTodayCount} • Next 7d: ${k.next7DaysCount}`}
-              delta={`${k.pendingApprovals} waiting approval`}
-              deltaTone={k.pendingApprovals > 0 ? 'neutral' : 'success'}
-              to="/admin/approvals?status=LIVE"
-            />
-            <KpiCard
-              label="New Users & Organizers"
-              value={`${k.newUsersCount} / ${k.newOrganizersCount}`}
-              subtitle={`Repeat buyer rate: ${k.repeatBuyerPct}%`}
-              delta={userChg.text}
-              deltaTone={userChg.tone}
-              to="/admin/users"
-            />
-            <KpiCard
-              label="Pending Queues & Payout Due"
-              value={formatInrRaw(k.payoutsDueInr)}
-              subtitle={`Approvals ${k.pendingApprovals} • KYC ${k.pendingKyc} • Reports ${k.openReports}`}
-              delta={`${k.pendingRefundsCount} refunds (${formatInrRaw(k.pendingRefundsInr)})`}
-              deltaTone={k.pendingRefundsCount > 0 ? 'error' : 'neutral'}
-              stroke="#F79009"
-              to="/admin/refunds?status=PENDING"
-            />
-            <KpiCard
-              label="Refunds Issued"
-              value={`${k.refundsCount} (${formatInrRaw(k.refundsInr)})`}
-              subtitle={`Refund rate: ${k.refundRatePct}% of orders`}
-              delta={refundChg.text}
-              deltaTone={refundChg.tone}
-              stroke="#F04438"
-              series={(perfData?.revenueTrend || []).map((r) => r.refundsInr)}
-              to="/admin/refunds?status=PROCESSED"
-            />
+
+        {/* 1. Exception-First: Action Required Queue */}
+        <ActionRequiredQueue
+          items={queueItems}
+          loading={queueLoading}
+          error={queueError}
+          onRetry={fetchQueue}
+        />
+
+        {/* 2. Money Today / Selected Range */}
+        {kpiError ? (
+          <div className="flex flex-col gap-sm">
+            <ErrorRetry message={kpiError} onRetry={fetchKpis} />
+            {kpiError.toLowerCase().includes('auth') && (
+              <Link
+                to="/admin/login"
+                className="w-fit min-h-[44px] px-md rounded-md bg-deep-navy text-card-surface font-label text-label-md inline-flex items-center"
+              >
+                Go to Admin 2FA Login
+              </Link>
+            )}
+          </div>
+        ) : kpiLoading && !k ? (
+          <section className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 ${gridGapClass}`}>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="h-32 bg-card-surface border border-border-line rounded-lg animate-pulse" />
+            ))}
           </section>
-        )
-      )}
+        ) : (
+          k && (
+            <section className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 ${gridGapClass}`}>
+              <KpiCard
+                label="Gross GMV (Incl. Fees & GST)"
+                value={formatInrRaw(k.grossGmvInr)}
+                subtitle={`Net GMV: ${formatInrRaw(k.netGmvInr)}`}
+                delta={gmvChg.text}
+                deltaTone={gmvChg.tone}
+                series={(perfData?.revenueTrend || []).map((r) => r.gmvInr)}
+                to={`/admin/payments?range=${filters.range}${filterLinkSuffix}`}
+              />
+              <KpiCard
+                label="Net Platform Revenue"
+                value={formatInrRaw(k.netPlatformRevenueInr)}
+                subtitle={`GST Collected ${formatInrRaw(k.gstCollectedInr)} • Payable ${formatInrRaw(k.gstPayableInr)}`}
+                delta={netRevChg.text}
+                deltaTone={netRevChg.tone}
+                stroke="#7C3AED"
+                series={(perfData?.revenueTrend || []).map((r) => r.netRevenueInr)}
+                to={`/admin/analytics?range=${filters.range}${filterLinkSuffix}`}
+              />
+              <KpiCard
+                label="Tickets Sold & Orders"
+                value={`${k.ticketsSold.toLocaleString('en-IN')} / ${k.successfulOrders.toLocaleString('en-IN')}`}
+                subtitle={`AOV ${formatInrRaw(k.aovInr)} (${aovChg.text})`}
+                delta={`Tickets: ${ticketChg.text}`}
+                deltaTone={ticketChg.tone}
+                stroke="#FF6B1A"
+                series={(perfData?.revenueTrend || []).map((r) => r.orders)}
+                to={`/admin/payments?status=CAPTURED&range=${filters.range}${filterLinkSuffix}`}
+              />
+              <KpiCard
+                label="Payment Success Rate"
+                value={k.paymentSuccessRatePct !== null ? `${k.paymentSuccessRatePct}%` : 'No attempts'}
+                subtitle={`${k.succeededPayments}/${k.attemptedPayments} attempts captured`}
+                delta={`Orders: ${orderChg.text}`}
+                deltaTone={orderChg.tone}
+                to={`/admin/payments?range=${filters.range}${filterLinkSuffix}`}
+              />
+              <KpiCard
+                label="Active / Live Events"
+                value={k.liveEventsCount.toLocaleString('en-IN')}
+                subtitle={`Today: ${k.startingTodayCount} • Next 7d: ${k.next7DaysCount}`}
+                delta={`${k.pendingApprovals} waiting approval`}
+                deltaTone={k.pendingApprovals > 0 ? 'neutral' : 'success'}
+                to="/admin/approvals?status=LIVE"
+              />
+              <KpiCard
+                label="New Users & Organizers"
+                value={`${k.newUsersCount} / ${k.newOrganizersCount}`}
+                subtitle={`Repeat buyer rate: ${k.repeatBuyerPct}%`}
+                delta={userChg.text}
+                deltaTone={userChg.tone}
+                to="/admin/users"
+              />
+              <KpiCard
+                label="Pending Queues & Payout Due"
+                value={formatInrRaw(k.payoutsDueInr)}
+                subtitle={`Approvals ${k.pendingApprovals} • KYC ${k.pendingKyc} • Reports ${k.openReports}`}
+                delta={`${k.pendingRefundsCount} refunds (${formatInrRaw(k.pendingRefundsInr)})`}
+                deltaTone={k.pendingRefundsCount > 0 ? 'error' : 'neutral'}
+                stroke="#F79009"
+                to="/admin/refunds?status=PENDING"
+              />
+              <KpiCard
+                label="Refunds Issued"
+                value={`${k.refundsCount} (${formatInrRaw(k.refundsInr)})`}
+                subtitle={`Refund rate: ${k.refundRatePct}% of orders`}
+                delta={refundChg.text}
+                deltaTone={refundChg.tone}
+                stroke="#F04438"
+                series={(perfData?.revenueTrend || []).map((r) => r.refundsInr)}
+                to="/admin/refunds?status=PROCESSED"
+              />
+            </section>
+          )
+        )}
 
-      {/* Action Required Queue (Priority Section) */}
-      <ActionRequiredQueue
-        items={queueItems}
-        loading={queueLoading}
-        error={queueError}
-        onRetry={fetchQueue}
-      />
+        {/* 3. Live Pulse */}
+        <LivePulseWidget
+          data={pulseData}
+          loading={pulseLoading}
+          error={pulseError}
+          paused={pulsePaused}
+          stale={pulseStale}
+          onTogglePause={() => setPulsePaused((p) => !p)}
+          onRetry={fetchPulse}
+        />
 
-      {/* Live Pulse */}
-      <LivePulseWidget
-        data={pulseData}
-        loading={pulseLoading}
-        error={pulseError}
-        paused={pulsePaused}
-        stale={pulseStale}
-        onTogglePause={() => setPulsePaused((p) => !p)}
-        onRetry={fetchPulse}
-      />
+        {/* 4. System & Money Health */}
+        <SystemHealthSection
+          health={health}
+          loading={healthLoading}
+          error={healthError}
+          onRetry={fetchHealth}
+        />
 
-      {/* Charts & Performance */}
-      <PerformanceCharts
-        data={perfData}
-        loading={perfLoading}
-        error={perfError}
-        onRetry={fetchPerf}
-      />
+        {/* 5. Charts & Performance */}
+        <PerformanceCharts
+          data={perfData}
+          loading={perfLoading}
+          error={perfError}
+          onRetry={fetchPerf}
+        />
+      </div>
     </AdminLayout>
   );
 }
