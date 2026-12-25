@@ -59,7 +59,7 @@ function FooterColumn({ title, links }: { title: string; links: FooterLinkItem[]
               className="group inline-flex items-center gap-xs py-micro font-body text-body-md text-card-surface/85 hover:text-card-surface transition-all duration-200 hover:translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-purple rounded-sm"
             >
               <span
-                className="material-symbols-outlined text-[16px] text-purple-light/70 group-hover:text-flame-orange transition-colors duration-200 shrink-0"
+                className="material-symbols-outlined text-[16px] text-purple-light/70 group-hover:text-vibrant-orange transition-colors duration-200 shrink-0"
                 aria-hidden="true"
               >
                 {item.icon}
@@ -77,7 +77,7 @@ export function SiteFooter() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="relative overflow-hidden bg-gradient-to-b from-[#0E1433] via-deep-navy to-[#070B19] text-card-surface mt-2xl pb-24 lg:pb-0">
+    <footer className="relative overflow-hidden bg-gradient-to-b from-navy-surface via-deep-navy to-deep-navy text-card-surface mt-2xl pb-24 lg:pb-0">
       {/* Top luminous gradient divider */}
       <div
         aria-hidden="true"
@@ -91,7 +91,7 @@ export function SiteFooter() {
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 right-0 h-72 w-72 rounded-full bg-flame-orange/10 blur-3xl"
+        className="pointer-events-none absolute -bottom-32 right-0 h-72 w-72 rounded-full bg-vibrant-orange/10 blur-3xl"
       />
 
       <div className="relative max-w-container-max mx-auto px-sm md:px-md py-xl lg:py-2xl flex flex-col gap-xl">
@@ -109,7 +109,7 @@ export function SiteFooter() {
                 </span>
               </span>
               <span className="flex flex-col">
-                <span className="font-headline text-title-lg leading-tight text-card-surface">
+                <span className="font-headline text-headline-md leading-tight text-card-surface">
                   Event Ghuru
                 </span>
                 <span className="font-label text-label-sm text-purple-light tracking-wide">
@@ -123,7 +123,7 @@ export function SiteFooter() {
             </p>
 
             {/* Real platform trust highlights */}
-            <div className="flex flex-wrap gap-xs pt-xxs">
+            <div className="flex flex-wrap gap-xs pt-micro">
               <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-navy-surface/80 border border-card-surface/10 font-label text-label-sm text-card-surface/90">
                 <span className="material-symbols-outlined text-[15px] text-success" aria-hidden="true">
                   verified_user
@@ -131,7 +131,7 @@ export function SiteFooter() {
                 KYC-Verified Hosts
               </span>
               <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-navy-surface/80 border border-card-surface/10 font-label text-label-sm text-card-surface/90">
-                <span className="material-symbols-outlined text-[15px] text-flame-orange" aria-hidden="true">
+                <span className="material-symbols-outlined text-[15px] text-vibrant-orange" aria-hidden="true">
                   receipt_long
                 </span>
                 All-In Pricing
