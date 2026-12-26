@@ -405,15 +405,31 @@ export function EventDetailsPage() {
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${event.lat},${event.lng}`;
 
   return (
-    <div className="pb-28 lg:pb-0">
-      {/* Dark Hero Banner */}
-      <section className="bg-deep-navy text-card-surface">
-        <div className="max-w-container-max mx-auto px-sm md:px-md py-xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
+    <div className="pb-28 lg:pb-0 eg-page-enter">
+      {/* Premium Midnight Event Hero Banner (Phase 1–8 Consistency) */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-midnight via-deep-navy to-navy-surface text-card-surface">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-28 right-0 h-80 w-80 rounded-full bg-electric-purple/20 blur-3xl"
+        />
+        <div className="relative max-w-container-max mx-auto px-sm md:px-md py-xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <div className="lg:col-span-7 flex flex-col gap-sm">
             <div className="flex flex-wrap items-center gap-xs">
               <span className="px-sm py-micro rounded-full bg-electric-purple text-card-surface font-label text-label-sm uppercase">
                 {event.category}
               </span>
+              {event.trending && (
+                <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-electric-purple/25 border border-electric-purple/40 text-card-surface font-label text-label-sm">
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">trending_up</span>
+                  Trending
+                </span>
+              )}
+              {event.featured && !event.trending && (
+                <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-card-surface/95 text-deep-navy font-label text-label-sm">
+                  <span className="material-symbols-outlined text-[15px] text-vibrant-orange" aria-hidden="true">star</span>
+                  Featured
+                </span>
+              )}
               {(organizer?.kycVerified ?? event.organizerVerified) && (
                 <span className="inline-flex items-center gap-micro px-sm py-micro rounded-full bg-navy-surface text-purple-light font-label text-label-sm">
                   <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
@@ -1331,7 +1347,7 @@ export function EventDetailsPage() {
           ) : (
             <Link
               to={bookingUrl}
-              className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center justify-center shrink-0 hover:brightness-95"
+              className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center justify-center shrink-0 hover:brightness-95 active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none"
             >
               {hasSeatMap ? 'Select Seats' : 'Book Tickets'}
             </Link>
