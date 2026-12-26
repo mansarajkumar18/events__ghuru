@@ -6,6 +6,7 @@ export default {
     extend: {
       colors: {
         'deep-navy': 'rgb(var(--eg-navy-rgb) / <alpha-value>)',
+        midnight: 'rgb(var(--eg-midnight-rgb) / <alpha-value>)',
         'navy-surface': 'rgb(var(--eg-navy-surface-rgb) / <alpha-value>)',
         'electric-purple': 'rgb(var(--eg-purple-rgb) / <alpha-value>)',
         'purple-deep': 'rgb(var(--eg-purple-deep-rgb) / <alpha-value>)',

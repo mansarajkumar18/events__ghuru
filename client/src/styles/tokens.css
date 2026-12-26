@@ -13,6 +13,8 @@
   /* Brand Core */
   --eg-navy: #0B1026;
   --eg-navy-rgb: 11 16 38;
+  --eg-midnight: #070B19;
+  --eg-midnight-rgb: 7 11 25;
   --eg-navy-surface: #121A3A;
   --eg-navy-surface-rgb: 18 26 58;
   --eg-purple: #7C3AED;
@@ -28,15 +30,19 @@
   --eg-success: #16A34A;
   --eg-success-rgb: 22 163 74;
   --eg-success-tint: #DCFCE7;
+  --eg-success-tint-rgb: 220 252 231;
   --eg-warning: #D97706;
   --eg-warning-rgb: 217 119 6;
   --eg-warning-tint: #FEF3C7;
+  --eg-warning-tint-rgb: 254 243 199;
   --eg-danger: #DC2626;
   --eg-danger-rgb: 220 38 38;
   --eg-danger-tint: #FEE2E2;
+  --eg-danger-tint-rgb: 254 226 226;
   --eg-info: #0284C7;
   --eg-info-rgb: 2 132 199;
   --eg-info-tint: #E0F2FE;
+  --eg-info-tint-rgb: 224 242 254;
 
   /* Neutrals & Surfaces */
   --eg-bg: #F6F7FB;

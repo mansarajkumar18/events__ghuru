@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 /**
@@ -36,7 +36,7 @@ export function Button({
       {...props}
       disabled={Boolean(disabled || loading)}
       aria-busy={loading || undefined}
-      className={`${height} rounded-md font-label text-label-lg inline-flex items-center justify-center gap-xs transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${BTN_STYLES[variant]} ${className}`}
+      className={`${height} rounded-md font-label text-label-lg inline-flex items-center justify-center gap-xs transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 whitespace-nowrap ${BTN_STYLES[variant]} ${className}`}
     >
       {loading && (
         <span
@@ -67,7 +67,7 @@ export function ButtonLink({
   return (
     <Link
       to={to}
-      className={`${height} rounded-md font-label text-label-lg inline-flex items-center justify-center gap-xs transition-all duration-150 whitespace-nowrap ${BTN_STYLES[variant]} ${className}`}
+      className={`${height} rounded-md font-label text-label-lg inline-flex items-center justify-center gap-xs transition-all duration-150 active:scale-[0.98] whitespace-nowrap ${BTN_STYLES[variant]} ${className}`}
     >
       {children}
     </Link>
@@ -172,3 +172,46 @@ export const FormField = FieldLabel;
 
 export const INPUT_CLASS =
   'w-full min-h-[44px] px-sm rounded-md border border-border-line bg-card-surface text-body-md text-main-text placeholder:text-caption-text focus:border-electric-purple disabled:opacity-60 disabled:bg-page-bg transition-colors';
+
+export function Tooltip({
+  content,
+  position = 'top',
+  children,
+  className = '',
+}: {
+  content: string;
+  position?: 'top' | 'bottom';
+  children: React.ReactElement;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const tooltipId = useId();
+  const placementClass =
+    position === 'bottom' ? 'top-full mt-micro left-1/2 -translate-x-1/2' : 'bottom-full mb-micro left-1/2 -translate-x-1/2';
+
+  return (
+    <span
+      className={`relative inline-flex ${className}`}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setOpen(false);
+      }}
+    >
+      {React.cloneElement(children as React.ReactElement<{ 'aria-describedby'?: string }>, {
+        'aria-describedby': open ? tooltipId : undefined,
+      })}
+      {open && (
+        <span
+          id={tooltipId}
+          role="tooltip"
+          className={`pointer-events-none absolute z-50 w-max max-w-[240px] px-sm py-micro rounded-sm bg-deep-navy text-card-surface border border-navy-surface shadow-md font-body text-label-sm leading-snug ${placementClass}`}
+        >
+          {content}
+        </span>
+      )}
+    </span>
+  );
+}

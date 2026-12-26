@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, ButtonLink, Card, FilterChip, FormField, INPUT_CLASS } from '../../components/ui/Primitives';
+import { Button, ButtonLink, Card, FilterChip, FormField, INPUT_CLASS, Tooltip } from '../../components/ui/Primitives';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { KpiCard } from '../../components/ui/KpiCard';
 import { EventCard } from '../../components/ui/EventCard';
@@ -197,6 +197,9 @@ export function DesignSystemGalleryPage() {
               <Button variant="danger">Destructive</Button>
               <Button variant="primary" loading>Processing</Button>
               <Button variant="book" disabled>Disabled Book</Button>
+              <Tooltip content="All-in price includes base ticket, convenience fee & GST.">
+                <Button variant="secondary" size="sm">Hover / Focus Tooltip</Button>
+              </Tooltip>
               <ButtonLink to="/" variant="ghost">Back Home</ButtonLink>
             </div>
             <div className="flex flex-wrap items-center gap-xs">
