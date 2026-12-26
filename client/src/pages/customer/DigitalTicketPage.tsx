@@ -118,20 +118,22 @@ export function DigitalTicketPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto px-sm py-xl flex flex-col gap-md eg-page-enter">
-      <div className="bg-gradient-to-b from-midnight via-deep-navy to-navy-surface text-card-surface rounded-xl overflow-hidden shadow-lg border border-card-surface/10">
+    <div className="w-full max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-xl flex flex-col gap-md eg-page-enter">
+      <div className="bg-gradient-to-b from-midnight via-deep-navy to-navy-surface text-card-surface rounded-xl overflow-hidden shadow-lg border border-card-surface/10 grid grid-cols-1 lg:grid-cols-12">
+        {/* Left/Main Column: Event Banner + Details + Actions */}
+        <div className="lg:col-span-7 flex flex-col min-w-0">
         {event && (
-          <div className="relative h-44 w-full">
+          <div className="relative h-52 sm:h-60 lg:h-64 w-full shrink-0">
             <EventImage
               src={event.coverImage}
               alt={booking.eventTitle}
               category={event.category}
               eager
-              aspectClass="h-44"
+              aspectClass="h-52 sm:h-60 lg:h-64"
               className="w-full"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-deep-navy via-deep-navy/40 to-transparent" />
-            <div className="absolute bottom-sm left-md right-md">
+            <div className="absolute inset-0 bg-gradient-to-t from-deep-navy via-deep-navy/45 to-transparent" />
+            <div className="absolute bottom-md left-md right-md">
               <div className="flex flex-wrap items-center gap-xs">
                 <span className="px-xs py-micro rounded-full bg-electric-purple font-label text-label-sm uppercase">
                   {booking.bookingCode}
@@ -142,99 +144,26 @@ export function DigitalTicketPage() {
                   </span>
                 )}
               </div>
-              <h1 className="font-headline text-title-md text-card-surface mt-micro">
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-card-surface mt-micro">
                 {booking.eventTitle}
               </h1>
             </div>
           </div>
         )}
 
-        <div className="p-lg flex flex-col items-center gap-md">
-          {booking.tickets.length > 1 && (
-            <div className="flex flex-wrap gap-xs justify-center">
-              {booking.tickets.map((t, i) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setActiveIdx(i)}
-                  className={`min-h-[44px] px-sm rounded-full font-label text-label-sm transition-colors ${
-                    i === activeIdx
-                      ? 'bg-vibrant-orange text-deep-navy'
-                      : 'bg-navy-surface text-purple-light hover:bg-card-surface/10'
-                  }`}
-                >
-                  Pass {i + 1} ({t.seatLabel || t.tierName})
-                </button>
-              ))}
-            </div>
-          )}
-
-          {ticket && (
-            <>
-              <button
-                type="button"
-                onClick={() => setFullscreenQr(true)}
-                aria-label="Open fullscreen QR code for gate scanning"
-                className={`bg-card-surface p-md rounded-lg shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] motion-reduce:transition-none ${
-                  ticket.status === 'VALID' ? '' : 'opacity-60 grayscale'
-                }`}
-              >
-                <QrCodeSvg value={ticket.qrPayload} size={210} />
-              </button>
-
-              <div className="text-center flex flex-col gap-micro">
-                <p className="font-price text-title-md text-card-surface tabular-nums">
-                  {ticket.ticketCode}
-                </p>
-                <p className="font-body text-body-md text-purple-light">
-                  {ticket.holderName} • {ticket.tierName}{' '}
-                  {ticket.seatLabel ? `• Seat ${ticket.seatLabel}` : ''}
-                </p>
-                <div className="pt-xs flex flex-wrap items-center justify-center gap-xs">
-                  <span
-                    className={`inline-flex items-center gap-micro px-sm py-micro rounded-full font-label text-label-sm uppercase ${
-                      ticket.status === 'VALID'
-                        ? 'bg-success text-deep-navy'
-                        : 'bg-warning text-deep-navy'
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-deep-navy/70" aria-hidden="true" />
-                    {ticket.status === 'VALID' ? 'Ready for Gate Scan' : ticket.status}
-                  </span>
-                  {ticket.status === 'VALID' && (
-                    <button
-                      type="button"
-                      onClick={() => setFullscreenQr(true)}
-                      className="min-h-[36px] px-sm rounded-full bg-card-surface/10 border border-card-surface/20 font-label text-label-sm text-card-surface inline-flex items-center gap-micro hover:bg-card-surface/20"
-                    >
-                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                        fullscreen
-                      </span>
-                      Fullscreen QR
-                    </button>
-                  )}
-                </div>
-                <p className="font-body text-caption text-purple-light/85 pt-micro">
-                  {ticket.status === 'VALID'
-                    ? 'Tap QR to enlarge and raise screen brightness at the entry gate.'
-                    : 'This ticket is no longer valid for new gate entry.'}
-                </p>
-              </div>
-            </>
-          )}
-
-          <div className="w-full border-t border-dashed border-card-surface/20 pt-md grid grid-cols-2 gap-sm text-left">
-            <div>
+        <div className="p-md md:p-lg flex flex-col gap-md flex-1">
+          <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-sm text-left">
+            <div className="p-sm rounded-md bg-navy-surface/70 border border-card-surface/10">
               <span className="font-label text-label-sm uppercase text-purple-light">Date &amp; Time</span>
-              <p className="font-body text-label-md mt-micro tabular-nums">{booking.sessionLabel}</p>
+              <p className="font-body text-body-md mt-micro tabular-nums text-card-surface">{booking.sessionLabel}</p>
             </div>
-            <div>
+            <div className="p-sm rounded-md bg-navy-surface/70 border border-card-surface/10">
               <span className="font-label text-label-sm uppercase text-purple-light">Venue</span>
-              <p className="font-body text-label-md mt-micro">{booking.venueName}</p>
+              <p className="font-body text-body-md mt-micro text-card-surface">{booking.venueName}, {booking.city}</p>
             </div>
           </div>
 
-          <div className="w-full flex flex-wrap gap-xs pt-xs">
+          <div className="w-full flex flex-wrap gap-xs">
             <button
               type="button"
               onClick={() => window.print()}
@@ -392,6 +321,83 @@ export function DigitalTicketPage() {
                 </form>
               )}
             </div>
+          )}
+        </div>
+        </div>
+
+        {/* Right Column (Desktop Stub): High-Contrast QR Pass + Switcher */}
+        <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-dashed border-card-surface/20 bg-navy-surface/35 p-lg flex flex-col items-center justify-center gap-md">
+          {booking.tickets.length > 1 && (
+            <div className="flex flex-wrap gap-xs justify-center">
+              {booking.tickets.map((t, i) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveIdx(i)}
+                  className={`min-h-[44px] px-sm rounded-full font-label text-label-sm transition-colors ${
+                    i === activeIdx
+                      ? 'bg-vibrant-orange text-deep-navy'
+                      : 'bg-navy-surface text-purple-light hover:bg-card-surface/10'
+                  }`}
+                >
+                  Pass {i + 1} ({t.seatLabel || t.tierName})
+                </button>
+              ))}
+            </div>
+          )}
+
+          {ticket && (
+            <>
+              <button
+                type="button"
+                onClick={() => setFullscreenQr(true)}
+                aria-label="Open fullscreen QR code for gate scanning"
+                className={`bg-card-surface p-md rounded-xl shadow-lg transition-transform hover:scale-[1.02] active:scale-[0.98] motion-reduce:transition-none ${
+                  ticket.status === 'VALID' ? '' : 'opacity-60 grayscale'
+                }`}
+              >
+                <QrCodeSvg value={ticket.qrPayload} size={230} />
+              </button>
+
+              <div className="text-center flex flex-col gap-micro max-w-xs">
+                <p className="font-price text-title-md text-card-surface tabular-nums">
+                  {ticket.ticketCode}
+                </p>
+                <p className="font-body text-body-md text-purple-light">
+                  {ticket.holderName} • {ticket.tierName}{' '}
+                  {ticket.seatLabel ? `• Seat ${ticket.seatLabel}` : ''}
+                </p>
+                <div className="pt-xs flex flex-wrap items-center justify-center gap-xs">
+                  <span
+                    className={`inline-flex items-center gap-micro px-sm py-micro rounded-full font-label text-label-sm uppercase ${
+                      ticket.status === 'VALID'
+                        ? 'bg-success text-deep-navy'
+                        : 'bg-warning text-deep-navy'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-deep-navy/70" aria-hidden="true" />
+                    {ticket.status === 'VALID' ? 'Ready for Gate Scan' : ticket.status}
+                  </span>
+                  {ticket.status === 'VALID' && (
+                    <button
+                      type="button"
+                      onClick={() => setFullscreenQr(true)}
+                      className="min-h-[36px] px-sm rounded-full bg-card-surface/10 border border-card-surface/20 font-label text-label-sm text-card-surface inline-flex items-center gap-micro hover:bg-card-surface/20"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        fullscreen
+                      </span>
+                      Fullscreen QR
+                    </button>
+                  )}
+                </div>
+                <p className="font-body text-caption text-purple-light/85 pt-micro">
+                  {ticket.status === 'VALID'
+                    ? 'Tap QR to enlarge and raise screen brightness at the entry gate.'
+                    : 'This ticket is no longer valid for new gate entry.'}
+                </p>
+              </div>
+            </>
           )}
         </div>
       </div>
