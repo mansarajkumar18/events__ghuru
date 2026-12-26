@@ -8,9 +8,9 @@ import { StatusPill } from '../../components/ui/StatusPill';
 import { CardSkeleton, EmptyState, ErrorRetry } from '../../components/ui/StateViews';
 import { EventImage } from '../../components/ui/EventImage';
 
-type BookingTab = 'UPCOMING' | 'PAST' | 'CANCELLED';
+type BookingTab = 'ALL' | 'UPCOMING' | 'PAST' | 'CANCELLED';
 
-function classifyBooking(b: BookingRecord): BookingTab {
+function classifyBooking(b: BookingRecord): Exclude<BookingTab, 'ALL'> {
   if (b.status === 'CANCELLED' || b.status === 'REFUNDED') return 'CANCELLED';
   if (b.refunds?.some((r) => r.status === 'PROCESSED')) return 'CANCELLED';
   if (b.event?.startAt && new Date(b.event.startAt) <= new Date()) return 'PAST';
@@ -20,7 +20,7 @@ function classifyBooking(b: BookingRecord): BookingTab {
 export function MyBookingsPage() {
   const { user } = useAuth();
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
-  const [activeTab, setActiveTab] = useState<BookingTab>('UPCOMING');
+  const [activeTab, setActiveTab] = useState<BookingTab>('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refundMsg, setRefundMsg] = useState('');
@@ -50,6 +50,19 @@ export function MyBookingsPage() {
   useEffect(() => {
     load();
   }, [user?.id]);
+
+  // Allow Escape key to close Invoice or Refund modal cleanly
+  useEffect(() => {
+    if (!invoiceBooking && !refundTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInvoiceBooking(null);
+        setRefundTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [invoiceBooking, refundTarget]);
 
   const confirmRefundRequest = async () => {
     if (!refundTarget) return;
@@ -89,65 +102,101 @@ export function MyBookingsPage() {
   const upcomingCount = bookings.filter((b) => classifyBooking(b) === 'UPCOMING').length;
   const pastCount = bookings.filter((b) => classifyBooking(b) === 'PAST').length;
   const cancelledCount = bookings.filter((b) => classifyBooking(b) === 'CANCELLED').length;
-  const filtered = bookings.filter((b) => classifyBooking(b) === activeTab);
+  const filtered =
+    activeTab === 'ALL' ? bookings : bookings.filter((b) => classifyBooking(b) === activeTab);
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
-      <div className="flex flex-wrap items-end justify-between gap-sm">
-        <div>
-          <h1 className="font-headline text-headline-lg text-main-text">My Ticket Wallet</h1>
-          <p className="font-body text-body-md text-secondary-text">
-            Upcoming QR passes (cached for offline gate access), live-day guide, GST invoices &amp; refunds
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-xs">
-          <Link
-            to="/groups"
-            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-sm text-main-text inline-flex items-center gap-micro hover:border-electric-purple"
-          >
-            <span className="material-symbols-outlined text-[16px] text-purple-deep" aria-hidden="true">
-              groups
-            </span>
-            Group Passes
-          </Link>
-          <Link
-            to="/wishlist"
-            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-sm text-main-text inline-flex items-center hover:border-electric-purple"
-          >
-            Wishlist
-          </Link>
-          <Link
-            to="/profile"
-            className="min-h-[40px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-sm text-main-text inline-flex items-center hover:border-electric-purple"
-          >
-            Coins &amp; Alerts
-          </Link>
-        </div>
-      </div>
+    <div className="eg-page-enter">
+      {/* Midnight Bookings Hero Banner (Phase 1–12 Consistency) */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-midnight via-deep-navy to-navy-surface text-card-surface">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-0 h-64 w-64 rounded-full bg-electric-purple/20 blur-3xl"
+        />
+        <div className="relative max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-xl flex flex-col gap-md">
+          <div className="flex flex-wrap items-end justify-between gap-sm">
+            <div>
+              <span className="px-sm py-micro rounded-full bg-card-surface/10 border border-card-surface/15 text-purple-light font-label text-label-sm uppercase inline-block">
+                Ticket Wallet
+              </span>
+              <h1 className="font-headline text-display-lg-mobile md:text-headline-lg text-card-surface mt-xs">
+                My Bookings
+              </h1>
+              <p className="font-body text-body-md text-purple-light mt-micro">
+                Manage your event experiences in one place — QR passes, GST invoices &amp; refunds.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-xs">
+              <Link
+                to="/groups"
+                className="min-h-[44px] px-sm rounded-full bg-card-surface/10 border border-card-surface/15 font-label text-label-sm text-card-surface inline-flex items-center gap-micro hover:bg-card-surface/20 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  groups
+                </span>
+                Group Passes
+              </Link>
+              <Link
+                to="/wishlist"
+                className="min-h-[44px] px-sm rounded-full bg-card-surface/10 border border-card-surface/15 font-label text-label-sm text-card-surface inline-flex items-center hover:bg-card-surface/20 transition-colors"
+              >
+                Wishlist
+              </Link>
+              <Link
+                to="/profile"
+                className="min-h-[44px] px-sm rounded-full bg-card-surface/10 border border-card-surface/15 font-label text-label-sm text-card-surface inline-flex items-center hover:bg-card-surface/20 transition-colors"
+              >
+                Coins &amp; Alerts
+              </Link>
+            </div>
+          </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-xs border-b border-border-line pb-sm">
-        {(
-          [
-            ['UPCOMING', `Upcoming (${upcomingCount})`],
-            ['PAST', `Past (${pastCount})`],
-            ['CANCELLED', `Cancelled / Refunded (${cancelledCount})`],
-          ] as Array<[BookingTab, string]>
-        ).map(([tab, label]) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setActiveTab(tab)}
-            className={`min-h-[40px] px-md rounded-full font-label text-label-md tabular-nums transition ${
-              activeTab === tab
-                ? 'bg-deep-navy text-card-surface'
-                : 'bg-card-surface border border-border-line text-main-text hover:border-electric-purple'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+          {!loading && (
+            <div className="flex flex-wrap gap-xs">
+              <span className="px-sm py-micro rounded-full bg-navy-surface/80 border border-card-surface/15 font-label text-label-sm text-card-surface tabular-nums">
+                Total: {bookings.length}
+              </span>
+              <span className="px-sm py-micro rounded-full bg-navy-surface/80 border border-card-surface/15 font-label text-label-sm text-card-surface tabular-nums">
+                Upcoming: {upcomingCount}
+              </span>
+              <span className="px-sm py-micro rounded-full bg-navy-surface/80 border border-card-surface/15 font-label text-label-sm text-card-surface tabular-nums">
+                Past: {pastCount}
+              </span>
+              <span className="px-sm py-micro rounded-full bg-navy-surface/80 border border-card-surface/15 font-label text-label-sm text-card-surface tabular-nums">
+                Cancelled / Refunded: {cancelledCount}
+              </span>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
+        {/* Tabs */}
+        <div className="flex flex-wrap gap-xs border-b border-border-line pb-sm" role="tablist" aria-label="Filter bookings">
+          {(
+            [
+              ['ALL', `All Bookings (${bookings.length})`],
+              ['UPCOMING', `Upcoming (${upcomingCount})`],
+              ['PAST', `Past (${pastCount})`],
+              ['CANCELLED', `Cancelled / Refunded (${cancelledCount})`],
+            ] as Array<[BookingTab, string]>
+          ).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              onClick={() => setActiveTab(tab)}
+              className={`min-h-[44px] px-md rounded-full font-label text-label-md tabular-nums transition-colors motion-reduce:transition-none ${
+                activeTab === tab
+                  ? 'bg-deep-navy text-card-surface'
+                  : 'bg-card-surface border border-border-line text-main-text hover:border-electric-purple'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
       {refundMsg && (
         <div
@@ -166,14 +215,16 @@ export function MyBookingsPage() {
         <EmptyState
           icon="confirmation_number"
           title={
-            activeTab === 'UPCOMING'
-              ? 'No upcoming bookings yet'
-              : activeTab === 'PAST'
-                ? 'No past events yet'
-                : 'No cancelled or refunded bookings'
+            activeTab === 'ALL'
+              ? 'No bookings yet'
+              : activeTab === 'UPCOMING'
+                ? 'No upcoming bookings yet'
+                : activeTab === 'PAST'
+                  ? 'No past events yet'
+                  : 'No cancelled or refunded bookings'
           }
           message={
-            activeTab === 'UPCOMING'
+            activeTab === 'ALL' || activeTab === 'UPCOMING'
               ? 'Your booked tickets and scannable QR passes will appear right here.'
               : 'Bookings in this category will show here automatically.'
           }
@@ -415,6 +466,7 @@ export function MyBookingsPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
