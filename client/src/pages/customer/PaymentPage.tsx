@@ -4,6 +4,7 @@ import { useCart } from '../../context/CartContext';
 import { apiFetch } from '../../lib/api';
 import { formatInrRaw } from '../../lib/format';
 import { ReservationTimerBanner } from '../../components/ui/ReservationTimerBanner';
+import { CheckoutStepperBanner } from '../../components/booking/CheckoutStepperBanner';
 
 const METHODS = [
   { id: 'UPI', label: 'UPI (GPay, PhonePe, Paytm, BHIM)', provider: 'Razorpay UPI', icon: 'qr_code' },
@@ -239,19 +240,19 @@ export function PaymentPage() {
   if (!cart.event) return null;
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
+    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg eg-page-enter">
       <ReservationTimerBanner
         expiresAt={cart.holdExpiresAt}
         eventSlug={cart.event.slug}
         onExpired={() => clearCart(true)}
       />
 
-      <div>
-        <span className="font-label text-label-sm uppercase text-electric-purple">
-          Step 3 of 3 • 256-bit TLS Encrypted
-        </span>
-        <h1 className="font-headline text-headline-lg text-main-text">Choose Payment Method</h1>
-      </div>
+      <CheckoutStepperBanner
+        currentStep={4}
+        eventTitle={cart.event.title}
+        title="Choose Payment Method"
+        subtitle="Complete your booking via Razorpay — UPI, Cards, NetBanking, or Wallets."
+      />
 
       {error && (
         <div

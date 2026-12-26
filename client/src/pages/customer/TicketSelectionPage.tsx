@@ -5,6 +5,7 @@ import { useCart } from '../../context/CartContext';
 import type { EventDoc } from '../../types';
 import { formatInr, formatInrRaw } from '../../lib/format';
 import { CardSkeleton, ErrorRetry } from '../../components/ui/StateViews';
+import { CheckoutStepperBanner } from '../../components/booking/CheckoutStepperBanner';
 
 export function TicketSelectionPage() {
   const { idOrSlug } = useParams();
@@ -170,13 +171,13 @@ export function TicketSelectionPage() {
   };
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
-      <div>
-        <span className="font-label text-label-sm uppercase text-electric-purple">
-          Step 1 of 3 • {event.title}
-        </span>
-        <h1 className="font-headline text-headline-lg text-main-text">Select Tickets</h1>
-      </div>
+    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg eg-page-enter">
+      <CheckoutStepperBanner
+        currentStep={1}
+        eventTitle={event.title}
+        title="Select Tickets"
+        subtitle="Choose your tier and quantity — upfront all-in pricing includes fees & GST."
+      />
 
       {event.sessions.length > 1 && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-sm">

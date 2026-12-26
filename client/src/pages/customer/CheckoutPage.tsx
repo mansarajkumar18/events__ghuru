@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../lib/api';
 import { formatInrRaw } from '../../lib/format';
 import { ReservationTimerBanner } from '../../components/ui/ReservationTimerBanner';
+import { CheckoutStepperBanner } from '../../components/booking/CheckoutStepperBanner';
 
 export function CheckoutPage() {
   const {
@@ -105,19 +106,19 @@ export function CheckoutPage() {
   if (!cart.event) return null;
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
+    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg eg-page-enter">
       <ReservationTimerBanner
         expiresAt={cart.holdExpiresAt}
         eventSlug={cart.event.slug}
         onExpired={() => clearCart(true)}
       />
 
-      <div>
-        <span className="font-label text-label-sm uppercase text-electric-purple">Step 2 of 3</span>
-        <h1 className="font-headline text-headline-lg text-main-text">
-          Attendee &amp; Contact Details
-        </h1>
-      </div>
+      <CheckoutStepperBanner
+        currentStep={3}
+        eventTitle={cart.event.title}
+        title="Attendee & Contact Details"
+        subtitle="Enter ticket holder information — QR passes will be delivered to this contact."
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
         <div className="lg:col-span-8 flex flex-col gap-md">

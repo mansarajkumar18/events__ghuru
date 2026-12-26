@@ -6,6 +6,7 @@ import { formatInr, formatInrRaw } from '../../lib/format';
 import { EmptyState } from '../../components/ui/StateViews';
 import { EventImage } from '../../components/ui/EventImage';
 import { ReservationTimerBanner } from '../../components/ui/ReservationTimerBanner';
+import { CheckoutStepperBanner } from '../../components/booking/CheckoutStepperBanner';
 
 export function CartPage() {
   const {
@@ -109,21 +110,25 @@ export function CartPage() {
   };
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
+    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg eg-page-enter">
       <ReservationTimerBanner
         expiresAt={cart.holdExpiresAt}
         eventSlug={cart.event.slug}
         onExpired={() => clearCart(true)}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-sm">
-        <h1 className="font-headline text-headline-lg text-main-text">
-          Your Cart ({ticketCount} {ticketCount === 1 ? 'Pass' : 'Passes'})
-        </h1>
+      <CheckoutStepperBanner
+        currentStep={2}
+        eventTitle={cart.event.title}
+        title={`Your Cart (${ticketCount} ${ticketCount === 1 ? 'Pass' : 'Passes'})`}
+        subtitle="Review your selected passes, apply promo codes, and confirm pricing before checkout."
+      />
+
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => clearCart(true)}
-          className="font-label text-label-md text-error hover:underline"
+          className="min-h-[44px] px-sm font-label text-label-md text-error hover:underline"
         >
           Clear Cart
         </button>
