@@ -236,54 +236,105 @@ export function SearchResultsPage() {
   }, [urlQ, activeCategory, activeMood, activeBucket, activeFreeOnly, activePriceMax, activeAllInMax]);
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
-      <div className="flex flex-col gap-sm">
-        <h1 className="font-headline text-headline-lg text-main-text">
-          Search Events in {activeCity === 'All' ? 'India' : activeCity}
-        </h1>
-        <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-xs max-w-3xl">
-          <div className="flex-1 flex items-center gap-xs bg-card-surface border border-border-line rounded-md px-sm h-[52px] min-w-0">
-            <span className="material-symbols-outlined text-secondary-text shrink-0" aria-hidden="true">
-              search
+    <div className="eg-page-enter">
+      {/* Premium Midnight Search Hero (Phase 1–7 Consistency) */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-midnight via-deep-navy to-navy-surface text-card-surface">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-1/4 h-64 w-64 rounded-full bg-electric-purple/20 blur-3xl"
+        />
+        <div className="relative max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-xl flex flex-col gap-md">
+          <div>
+            <span className="px-sm py-micro rounded-full bg-card-surface/10 border border-card-surface/15 text-purple-light font-label text-label-sm uppercase inline-block">
+              Smart Event Search
             </span>
-            <SearchAutocompleteInput
-              value={queryInput}
-              onChange={setQueryInput}
-              city={activeCity}
-              placeholder='Try "comedy tonight under 500", artist, venue...'
-              onPickQuery={handlePickSuggestion}
-            />
+            <h1 className="font-headline text-display-lg-mobile md:text-headline-lg text-card-surface mt-xs">
+              Search Events in {activeCity === 'All' ? 'India' : activeCity}
+            </h1>
+            <p className="font-body text-body-md text-purple-light mt-micro">
+              Find live experiences by event name, artist, venue, mood, or budget.
+            </p>
           </div>
-          <button
-            type="submit"
-            className="min-h-[52px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:bg-purple-deep transition shrink-0"
-          >
-            Search
-          </button>
-        </form>
 
-        <div className="flex flex-wrap items-center gap-xs">
-          <span className="font-label text-label-sm uppercase text-secondary-text">Popular:</span>
-          {QUICK_SEARCHES.map((term) => (
+          <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-xs max-w-3xl">
+            <div className="flex-1 flex items-center gap-xs bg-card-surface text-main-text border border-border-line rounded-md px-sm h-[52px] min-w-0 shadow-md focus-within:ring-2 focus-within:ring-electric-purple">
+              <span className="material-symbols-outlined text-secondary-text shrink-0" aria-hidden="true">
+                search
+              </span>
+              <SearchAutocompleteInput
+                value={queryInput}
+                onChange={setQueryInput}
+                city={activeCity}
+                placeholder="Search events, artists, venues or locations..."
+                onPickQuery={handlePickSuggestion}
+              />
+              {queryInput && (
+                <button
+                  type="button"
+                  aria-label="Clear search text"
+                  onClick={() => {
+                    setQueryInput('');
+                    updateParams({ q: null });
+                  }}
+                  className="w-8 h-8 rounded-full text-secondary-text hover:bg-page-bg inline-flex items-center justify-center shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              )}
+            </div>
             <button
-              key={term}
-              type="button"
-              onClick={() => handlePickSuggestion(term)}
-              className="min-h-[38px] px-sm rounded-full bg-card-surface border border-border-line font-label text-label-sm hover:border-electric-purple"
+              type="submit"
+              className="min-h-[52px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg hover:brightness-95 active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none shrink-0 shadow-md"
             >
-              {term}
+              Search
             </button>
-          ))}
-        </div>
+          </form>
 
-        <div className="flex flex-wrap items-center gap-xs pt-xs">
+          <div className="flex flex-wrap items-center gap-xs">
+            <span className="font-label text-label-sm uppercase text-purple-light">Popular:</span>
+            {QUICK_SEARCHES.map((term) => (
+              <button
+                key={term}
+                type="button"
+                onClick={() => handlePickSuggestion(term)}
+                className="min-h-[44px] px-sm rounded-full bg-card-surface/10 border border-card-surface/15 text-card-surface font-label text-label-sm hover:bg-card-surface/20 transition-colors motion-reduce:transition-none"
+              >
+                {term}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <div className="max-w-container-max mx-auto px-sm md:px-md py-lg flex flex-col gap-lg">
+        {/* Clean Filter & Sort Bar (100% Backend-Supported Query Params) */}
+        <div className="bg-card-surface border border-border-line rounded-lg p-sm flex flex-wrap items-center gap-xs shadow-sm">
+          <select
+            aria-label="Filter by city"
+            value={activeCity}
+            onChange={(e) => {
+              const nextCity = e.target.value;
+              setCity(nextCity, { manual: true });
+              updateParams({ city: nextCity === 'All' ? 'All' : nextCity });
+            }}
+            className="min-h-[44px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md text-main-text"
+          >
+            {CITIES.map((c) => (
+              <option key={c} value={c}>
+                {c === 'All' ? 'All Cities' : c}
+              </option>
+            ))}
+          </select>
+
           <select
             aria-label="Filter by category"
             value={activeCategory}
             onChange={(e) =>
               updateParams({ category: e.target.value === 'All' ? null : e.target.value })
             }
-            className="min-h-[44px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-md text-main-text"
+            className="min-h-[44px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md text-main-text"
           >
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
@@ -296,7 +347,7 @@ export function SearchResultsPage() {
             aria-label="Filter by date"
             value={activeBucket}
             onChange={(e) => updateParams({ timeBucket: e.target.value || null })}
-            className="min-h-[44px] px-sm rounded-md bg-card-surface border border-border-line font-label text-label-md text-main-text"
+            className="min-h-[44px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md text-main-text"
           >
             <option value="">Any Date</option>
             <option value="TODAY">Today / Tonight</option>
@@ -305,11 +356,33 @@ export function SearchResultsPage() {
             <option value="THIS_MONTH">This Month</option>
           </select>
 
-          <SortSelect
-            value={activeSort}
-            onChange={(next) => updateParams({ sort: next === 'recommended' ? null : next })}
-            options={SORT_OPTIONS}
-          />
+          <select
+            aria-label="Filter by max price"
+            value={activeFreeOnly ? 'FREE' : activeAllInMax}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === 'FREE') {
+                updateParams({ freeOnly: 'true', allInPriceMax: null, priceMax: null, priceMaxStrict: null });
+              } else {
+                updateParams({ freeOnly: null, allInPriceMax: val || null, priceMax: null, priceMaxStrict: null });
+              }
+            }}
+            className="min-h-[44px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md text-main-text"
+          >
+            <option value="">Any Price</option>
+            <option value="FREE">Free Events</option>
+            <option value="499">All-in ≤ ₹499</option>
+            <option value="999">All-in ≤ ₹999</option>
+            <option value="1999">All-in ≤ ₹1,999</option>
+          </select>
+
+          <div className="sm:ml-auto">
+            <SortSelect
+              value={activeSort}
+              onChange={(next) => updateParams({ sort: next === 'recommended' ? null : next })}
+              options={SORT_OPTIONS}
+            />
+          </div>
         </div>
 
         <ActiveFilterChips
@@ -319,7 +392,6 @@ export function SearchResultsPage() {
             setParams(activeCity !== 'All' ? { city: activeCity } : {});
           }}
         />
-      </div>
 
       {typoCorrectedFrom && !loading && (
         <div className="bg-purple-light/60 border border-electric-purple/25 rounded-md px-md py-sm font-body text-body-md text-main-text">
@@ -403,6 +475,7 @@ export function SearchResultsPage() {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }
