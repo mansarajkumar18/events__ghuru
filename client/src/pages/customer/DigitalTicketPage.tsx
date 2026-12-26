@@ -22,6 +22,16 @@ export function DigitalTicketPage() {
   const [transferMsg, setTransferMsg] = useState('');
   const [transferErr, setTransferErr] = useState('');
   const [usingOfflineCache, setUsingOfflineCache] = useState(false);
+  const [fullscreenQr, setFullscreenQr] = useState(false);
+
+  useEffect(() => {
+    if (!fullscreenQr) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreenQr(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullscreenQr]);
 
   useEffect(() => {
     const cacheKey = `eg_offline_ticket_${bookingCode}`;
@@ -108,8 +118,8 @@ export function DigitalTicketPage() {
   };
 
   return (
-    <div className="max-w-xl mx-auto px-sm py-xl flex flex-col gap-md">
-      <div className="bg-deep-navy text-card-surface rounded-xl overflow-hidden shadow-2xl border border-navy-surface">
+    <div className="max-w-xl mx-auto px-sm py-xl flex flex-col gap-md eg-page-enter">
+      <div className="bg-gradient-to-b from-midnight via-deep-navy to-navy-surface text-card-surface rounded-xl overflow-hidden shadow-lg border border-card-surface/10">
         {event && (
           <div className="relative h-44 w-full">
             <EventImage
@@ -147,10 +157,10 @@ export function DigitalTicketPage() {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveIdx(i)}
-                  className={`min-h-[36px] px-sm rounded-full font-label text-label-sm ${
+                  className={`min-h-[44px] px-sm rounded-full font-label text-label-sm transition-colors ${
                     i === activeIdx
                       ? 'bg-vibrant-orange text-deep-navy'
-                      : 'bg-navy-surface text-purple-light'
+                      : 'bg-navy-surface text-purple-light hover:bg-card-surface/10'
                   }`}
                 >
                   Pass {i + 1} ({t.seatLabel || t.tierName})
@@ -161,9 +171,16 @@ export function DigitalTicketPage() {
 
           {ticket && (
             <>
-              <div className="bg-card-surface p-md rounded-lg">
+              <button
+                type="button"
+                onClick={() => setFullscreenQr(true)}
+                aria-label="Open fullscreen QR code for gate scanning"
+                className={`bg-card-surface p-md rounded-lg shadow-md transition-transform hover:scale-[1.02] active:scale-[0.98] motion-reduce:transition-none ${
+                  ticket.status === 'VALID' ? '' : 'opacity-60 grayscale'
+                }`}
+              >
                 <QrCodeSvg value={ticket.qrPayload} size={210} />
-              </div>
+              </button>
 
               <div className="text-center flex flex-col gap-micro">
                 <p className="font-price text-title-md text-card-surface tabular-nums">
@@ -173,7 +190,7 @@ export function DigitalTicketPage() {
                   {ticket.holderName} • {ticket.tierName}{' '}
                   {ticket.seatLabel ? `• Seat ${ticket.seatLabel}` : ''}
                 </p>
-                <div className="pt-xs">
+                <div className="pt-xs flex flex-wrap items-center justify-center gap-xs">
                   <span
                     className={`inline-flex items-center gap-micro px-sm py-micro rounded-full font-label text-label-sm uppercase ${
                       ticket.status === 'VALID'
@@ -184,7 +201,24 @@ export function DigitalTicketPage() {
                     <span className="w-2 h-2 rounded-full bg-deep-navy/70" aria-hidden="true" />
                     {ticket.status === 'VALID' ? 'Ready for Gate Scan' : ticket.status}
                   </span>
+                  {ticket.status === 'VALID' && (
+                    <button
+                      type="button"
+                      onClick={() => setFullscreenQr(true)}
+                      className="min-h-[36px] px-sm rounded-full bg-card-surface/10 border border-card-surface/20 font-label text-label-sm text-card-surface inline-flex items-center gap-micro hover:bg-card-surface/20"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        fullscreen
+                      </span>
+                      Fullscreen QR
+                    </button>
+                  )}
                 </div>
+                <p className="font-body text-caption text-purple-light/85 pt-micro">
+                  {ticket.status === 'VALID'
+                    ? 'Tap QR to enlarge and raise screen brightness at the entry gate.'
+                    : 'This ticket is no longer valid for new gate entry.'}
+                </p>
               </div>
             </>
           )}
@@ -261,7 +295,7 @@ export function DigitalTicketPage() {
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[38px] px-sm rounded-md bg-card-surface text-deep-navy font-label text-label-sm inline-flex items-center gap-micro"
+                className="min-h-[44px] px-sm rounded-md bg-card-surface text-deep-navy font-label text-label-sm inline-flex items-center gap-micro"
               >
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   directions
@@ -270,13 +304,13 @@ export function DigitalTicketPage() {
               </a>
               <Link
                 to="/reviews"
-                className="min-h-[38px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-label text-label-sm inline-flex items-center"
+                className="min-h-[44px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-card-surface font-label text-label-sm inline-flex items-center"
               >
                 Post-Event Review
               </Link>
               <Link
                 to="/help"
-                className="min-h-[38px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-purple-light font-label text-label-sm inline-flex items-center"
+                className="min-h-[44px] px-sm rounded-md bg-deep-navy border border-card-surface/20 text-purple-light font-label text-label-sm inline-flex items-center"
               >
                 Gate Help
               </Link>
@@ -295,7 +329,7 @@ export function DigitalTicketPage() {
                     setTransferErr('');
                     setTransferMsg('');
                   }}
-                  className="min-h-[40px] px-sm rounded-md bg-navy-surface border border-card-surface/20 font-label text-label-sm text-card-surface inline-flex items-center gap-micro hover:border-electric-purple"
+                  className="min-h-[44px] px-sm rounded-md bg-navy-surface border border-card-surface/20 font-label text-label-sm text-card-surface inline-flex items-center gap-micro hover:border-electric-purple"
                 >
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     swap_horiz
@@ -308,7 +342,7 @@ export function DigitalTicketPage() {
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[40px] px-sm rounded-md bg-navy-surface border border-card-surface/20 font-label text-label-sm text-success inline-flex items-center gap-micro hover:border-success"
+                  className="min-h-[44px] px-sm rounded-md bg-navy-surface border border-card-surface/20 font-label text-label-sm text-success inline-flex items-center gap-micro hover:border-success"
                 >
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     chat
@@ -361,6 +395,56 @@ export function DigitalTicketPage() {
           )}
         </div>
       </div>
+
+      {/* Fullscreen High-Contrast Gate QR Modal */}
+      {fullscreenQr && ticket && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Fullscreen QR code for ${ticket.ticketCode}`}
+          onClick={() => setFullscreenQr(false)}
+          className="fixed inset-0 z-50 bg-midnight/95 backdrop-blur-sm flex flex-col items-center justify-center p-md gap-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-card-surface text-main-text rounded-xl p-lg flex flex-col items-center gap-md shadow-2xl max-w-sm w-full"
+          >
+            <div className="w-full flex items-center justify-between gap-sm">
+              <div className="min-w-0">
+                <p className="font-label text-label-sm uppercase text-purple-deep truncate">
+                  {booking.bookingCode}
+                </p>
+                <h2 className="font-headline text-title-md truncate">{booking.eventTitle}</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close fullscreen QR"
+                onClick={() => setFullscreenQr(false)}
+                className="w-[44px] h-[44px] rounded-full bg-page-bg text-main-text inline-flex items-center justify-center shrink-0"
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">close</span>
+              </button>
+            </div>
+
+            <div className={ticket.status === 'VALID' ? '' : 'opacity-60 grayscale'}>
+              <QrCodeSvg value={ticket.qrPayload} size={260} />
+            </div>
+
+            <div className="text-center">
+              <p className="font-price text-title-md tabular-nums">{ticket.ticketCode}</p>
+              <p className="font-body text-body-sm text-secondary-text">
+                {ticket.holderName} · {ticket.tierName}
+                {ticket.seatLabel ? ` · Seat ${ticket.seatLabel}` : ''}
+              </p>
+              <p className="font-label text-label-sm text-caption-text mt-xs">
+                {ticket.status === 'VALID'
+                  ? 'Keep screen brightness high while scanning at the gate.'
+                  : `Ticket status: ${ticket.status}`}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
