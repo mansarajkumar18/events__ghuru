@@ -74,7 +74,7 @@ export function EventCard({
     <Link
       to={`/events/${event.slug}`}
       onClick={onCardClick}
-      className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center justify-center hover:brightness-95 transition shrink-0"
+      className="min-h-[44px] px-md rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center justify-center hover:brightness-95 active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none shrink-0"
     >
       Book
     </Link>
@@ -84,12 +84,12 @@ export function EventCard({
   if (variant === 'list') {
     return (
       <article className="group bg-card-surface border border-border-line rounded-lg overflow-hidden shadow-sm eg-card-hover flex flex-col sm:flex-row">
-        <Link to={`/events/${event.slug}`} className="sm:w-56 shrink-0 relative block overflow-hidden">
+        <Link to={`/events/${event.slug}`} onClick={onCardClick} className="sm:w-56 shrink-0 relative block overflow-hidden">
           <EventImage
             src={event.coverImage}
             alt={`${event.title} — ${event.venueName}, ${event.city}`}
             category={event.category}
-            imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
+            imgClassName="group-hover:scale-[1.03] transition-transform duration-300 motion-reduce:transition-none motion-reduce:transform-none"
           />
           <span className="absolute bottom-xs left-xs px-xs py-micro rounded-sm bg-card-surface text-deep-navy font-label text-label-sm uppercase tabular-nums shadow-sm">
             {event.dateBadge}
@@ -97,17 +97,32 @@ export function EventCard({
         </Link>
         <div className="p-md flex-1 flex flex-col justify-between gap-xs min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-xs">
-            <div className="flex items-center gap-xs">
+            <div className="flex flex-wrap items-center gap-xs">
               <StatusPill label={event.category} tone="purple" />
               <StatusPill label={st.label} tone={st.tone} />
+              {event.trending && (
+                <span className="inline-flex items-center gap-micro px-xs py-micro rounded-full bg-electric-purple/15 text-purple-deep font-label text-label-sm">
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">trending_up</span>
+                  Trending
+                </span>
+              )}
+              {event.featured && !event.trending && (
+                <span className="inline-flex items-center gap-micro px-xs py-micro rounded-full bg-deep-navy/10 text-deep-navy font-label text-label-sm">
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">star</span>
+                  Featured
+                </span>
+              )}
             </div>
             {onToggleWishlist && (
               <button
                 type="button"
-                onClick={() => onToggleWishlist(event._id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleWishlist(event._id);
+                }}
                 aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
                 aria-pressed={Boolean(wishlisted)}
-                className="w-[44px] h-[44px] rounded-full bg-page-bg text-main-text inline-flex items-center justify-center hover:bg-purple-light transition"
+                className="w-[44px] h-[44px] rounded-full bg-page-bg text-main-text inline-flex items-center justify-center hover:bg-purple-light active:scale-[0.95] transition motion-reduce:transition-none"
               >
                 <span className={`material-symbols-outlined text-[20px] ${wishlisted ? 'text-error' : ''}`} aria-hidden="true">
                   {wishlisted ? 'favorite' : 'favorite_border'}
@@ -179,27 +194,44 @@ export function EventCard({
 
   // Default Poster Variant (16:10 poster art + full discovery metadata)
   return (
-    <article className="group bg-card-surface border border-border-line rounded-lg overflow-hidden shadow-md eg-card-hover hover:border-electric-purple/40 flex flex-col">
+    <article className="group h-full bg-card-surface border border-border-line rounded-lg overflow-hidden shadow-md eg-card-hover hover:border-electric-purple/40 flex flex-col">
       <div className="relative w-full overflow-hidden">
         <Link to={`/events/${event.slug}`} onClick={onCardClick} className="block w-full">
           <EventImage
             src={event.coverImage}
             alt={`${event.title} — ${event.venueName}, ${event.city}`}
             category={event.category}
-            imgClassName="group-hover:scale-[1.03] transition-transform duration-300"
+            imgClassName="group-hover:scale-[1.03] transition-transform duration-300 motion-reduce:transition-none motion-reduce:transform-none"
           />
         </Link>
         <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-deep-navy/85 to-transparent pointer-events-none" />
-        <span className="absolute top-sm left-sm px-sm py-micro rounded-full bg-deep-navy/90 text-card-surface font-label text-label-sm uppercase">
-          {event.category}
-        </span>
+        <div className="absolute top-sm left-sm flex flex-wrap items-center gap-micro max-w-[75%]">
+          <span className="px-sm py-micro rounded-full bg-deep-navy/90 backdrop-blur-sm text-card-surface font-label text-label-sm uppercase">
+            {event.category}
+          </span>
+          {event.trending && (
+            <span className="inline-flex items-center gap-micro px-xs py-micro rounded-full bg-electric-purple/95 text-card-surface font-label text-label-sm">
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">trending_up</span>
+              Trending
+            </span>
+          )}
+          {event.featured && !event.trending && (
+            <span className="inline-flex items-center gap-micro px-xs py-micro rounded-full bg-card-surface/95 text-deep-navy font-label text-label-sm">
+              <span className="material-symbols-outlined text-[14px] text-vibrant-orange" aria-hidden="true">star</span>
+              Featured
+            </span>
+          )}
+        </div>
         {onToggleWishlist && (
           <button
             type="button"
-            onClick={() => onToggleWishlist(event._id)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleWishlist(event._id);
+            }}
             aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
             aria-pressed={Boolean(wishlisted)}
-            className="absolute top-sm right-sm w-[44px] h-[44px] rounded-full bg-card-surface/95 text-main-text inline-flex items-center justify-center shadow-sm hover:scale-105 transition"
+            className="absolute top-sm right-sm w-[44px] h-[44px] rounded-full bg-card-surface/95 text-main-text inline-flex items-center justify-center shadow-sm hover:scale-105 active:scale-[0.95] transition motion-reduce:transition-none"
           >
             <span
               className={`material-symbols-outlined text-[20px] ${
