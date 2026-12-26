@@ -102,6 +102,21 @@ export function ExplorePage() {
     }
   }, [urlCity]);
 
+  // Lock background scroll & support Escape close for mobile filter bottom sheet
+  useEffect(() => {
+    if (!mobileFiltersOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileFiltersOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileFiltersOpen]);
+
   const updateParams = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
     Object.entries(updates).forEach(([k, v]) => {
@@ -544,75 +559,127 @@ export function ExplorePage() {
   );
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-lg flex flex-col gap-lg">
-      <div className="flex flex-wrap items-center justify-between gap-sm">
-        <div>
-          <h1 className="font-headline text-headline-lg text-main-text min-h-[36px] flex items-center">
-            {loading ? (
-              <span className="inline-block w-48 h-7 rounded bg-border-line animate-pulse" />
-            ) : (
-              <span className="tabular-nums">
-                {events.length} event{events.length === 1 ? '' : 's'} in {scopeLabel}
+    <div className="eg-page-enter">
+      {/* Premium Midnight Explore Hero + Quick Category Rail */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-midnight via-deep-navy to-navy-surface text-card-surface">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/3 h-64 w-64 rounded-full bg-electric-purple/20 blur-3xl"
+        />
+        <div className="relative max-w-container-max mx-auto px-sm md:px-md py-lg flex flex-col gap-md">
+          <div className="flex flex-wrap items-end justify-between gap-sm">
+            <div>
+              <span className="px-sm py-micro rounded-full bg-card-surface/10 border border-card-surface/15 text-purple-light font-label text-label-sm uppercase inline-block">
+                Explore Live Events
               </span>
-            )}
-          </h1>
-          <p className="font-body text-body-md text-secondary-text">
-            {rankingExplanation || 'Verified live events with upfront all-in pricing & instant QR passes'}
-          </p>
-        </div>
+              <h1 className="font-headline text-display-lg-mobile md:text-headline-lg text-card-surface mt-xs min-h-[36px] flex items-center">
+                {loading ? (
+                  <span className="inline-block w-48 h-7 rounded bg-card-surface/20 animate-pulse" />
+                ) : (
+                  <span className="tabular-nums">
+                    {events.length} event{events.length === 1 ? '' : 's'} in {scopeLabel}
+                  </span>
+                )}
+              </h1>
+              <p className="font-body text-body-md text-purple-light mt-micro">
+                {rankingExplanation || 'Verified live events with upfront all-in pricing & instant QR passes'}
+              </p>
+            </div>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-xs">
-          <button
-            type="button"
-            onClick={() => setMobileFiltersOpen(true)}
-            className="lg:hidden min-h-[44px] px-md rounded-md bg-card-surface border border-border-line font-label text-label-md inline-flex items-center gap-xs"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              tune
-            </span>
-            Filters{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
-          </button>
-
-          <SortSelect
-            value={sort}
-            onChange={(next) => updateParams({ sort: next === 'recommended' ? null : next })}
-            options={SORT_OPTIONS}
-          />
-
+          {/* Horizontal Quick Category Navigation Rail */}
           <div
-            role="group"
-            aria-label="Result view mode"
-            className="hidden sm:inline-flex rounded-md border border-border-line bg-card-surface p-0.5"
+            role="tablist"
+            aria-label="Filter by category"
+            className="flex items-center gap-xs overflow-x-auto pb-micro"
           >
-            <button
-              type="button"
-              aria-label="Grid view"
-              aria-pressed={viewMode === 'grid'}
-              onClick={() => setViewMode('grid')}
-              className={`w-10 h-10 rounded-sm inline-flex items-center justify-center transition ${
-                viewMode === 'grid' ? 'bg-deep-navy text-card-surface' : 'text-secondary-text'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                grid_view
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="List view"
-              aria-pressed={viewMode === 'list'}
-              onClick={() => setViewMode('list')}
-              className={`w-10 h-10 rounded-sm inline-flex items-center justify-center transition ${
-                viewMode === 'list' ? 'bg-deep-navy text-card-surface' : 'text-secondary-text'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                view_list
-              </span>
-            </button>
+            {CATEGORIES.map((cat) => {
+              const active = category === cat;
+              const count =
+                cat === 'All'
+                  ? facetCounts?.totalLive
+                  : facetCounts?.byCategory?.[cat];
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => updateParams({ category: cat === 'All' ? null : cat })}
+                  className={`min-h-[44px] px-sm rounded-full font-label text-label-sm whitespace-nowrap shrink-0 inline-flex items-center gap-micro border transition-all duration-150 motion-reduce:transition-none ${
+                    active
+                      ? 'bg-vibrant-orange text-deep-navy border-vibrant-orange shadow-sm'
+                      : 'bg-card-surface/10 text-card-surface border-card-surface/15 hover:bg-card-surface/20'
+                  }`}
+                >
+                  <span>{cat}</span>
+                  {typeof count === 'number' && (
+                    <span className="opacity-80 tabular-nums">({count})</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
-      </div>
+      </section>
+
+      <div className="max-w-container-max mx-auto px-sm md:px-md py-lg flex flex-col gap-lg">
+        {/* Toolbar: Mobile Filters + Sort + Grid/List */}
+        <div className="flex flex-wrap items-center justify-between gap-sm">
+          <div className="flex flex-wrap items-center gap-xs">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(true)}
+              className="lg:hidden min-h-[44px] px-md rounded-md bg-card-surface border border-border-line font-label text-label-md inline-flex items-center gap-xs"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                tune
+              </span>
+              Filters{activeChips.length > 0 ? ` (${activeChips.length})` : ''}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-xs">
+            <SortSelect
+              value={sort}
+              onChange={(next) => updateParams({ sort: next === 'recommended' ? null : next })}
+              options={SORT_OPTIONS}
+            />
+
+            <div
+              role="group"
+              aria-label="Result view mode"
+              className="hidden sm:inline-flex rounded-md border border-border-line bg-card-surface p-0.5"
+            >
+              <button
+                type="button"
+                aria-label="Grid view"
+                aria-pressed={viewMode === 'grid'}
+                onClick={() => setViewMode('grid')}
+                className={`min-w-[44px] min-h-[44px] rounded-sm inline-flex items-center justify-center transition ${
+                  viewMode === 'grid' ? 'bg-deep-navy text-card-surface' : 'text-secondary-text hover:text-main-text'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  grid_view
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
+                onClick={() => setViewMode('list')}
+                className={`min-w-[44px] min-h-[44px] rounded-sm inline-flex items-center justify-center transition ${
+                  viewMode === 'list' ? 'bg-deep-navy text-card-surface' : 'text-secondary-text hover:text-main-text'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  view_list
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
 
       {/* Active removable filter chips */}
       <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
@@ -712,7 +779,7 @@ export function ExplorePage() {
                   <button
                     type="button"
                     onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-                    className="min-h-[44px] px-lg rounded-md border border-border-line bg-card-surface font-label text-label-md text-main-text hover:border-electric-purple transition"
+                    className="min-h-[44px] px-lg rounded-md border border-border-line bg-card-surface font-label text-label-md text-main-text hover:border-electric-purple active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none"
                   >
                     Load More Events
                   </button>
@@ -739,8 +806,14 @@ export function ExplorePage() {
 
       {/* Mobile Filter Bottom Sheet */}
       {mobileFiltersOpen && (
-        <div className="fixed inset-0 z-50 bg-deep-navy/60 flex items-end lg:hidden">
-          <div className="bg-card-surface w-full rounded-t-xl p-md max-h-[85vh] overflow-y-auto flex flex-col gap-md">
+        <div
+          className="fixed inset-0 z-50 bg-deep-navy/60 flex items-end lg:hidden"
+          onClick={() => setMobileFiltersOpen(false)}
+        >
+          <div
+            className="bg-card-surface w-full rounded-t-xl p-md max-h-[85vh] overflow-y-auto flex flex-col gap-md"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <h2 className="font-headline text-headline-md text-main-text">Filter Events</h2>
               <button
@@ -765,6 +838,7 @@ export function ExplorePage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
