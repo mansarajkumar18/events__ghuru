@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../lib/api';
 import { CITIES } from '../../context/CityContext';
@@ -19,7 +19,8 @@ const INTEREST_OPTIONS = [
 ];
 
 export function UserProfilePage() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, logout } = useAuth();
+  const navigate = useNavigate();
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [city, setCity] = useState(user?.city || 'Chennai');
@@ -135,67 +136,126 @@ export function UserProfilePage() {
   const balance = coinsData?.balance ?? user.ghuruCoins;
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl flex flex-col gap-lg">
-      {/* Header Banner */}
-      <section className="bg-deep-navy text-card-surface rounded-lg p-lg flex flex-wrap items-center justify-between gap-md">
-        <div className="flex items-center gap-md">
-          <span className="w-16 h-16 rounded-full bg-electric-purple text-card-surface font-headline text-headline-md inline-flex items-center justify-center shrink-0">
-            {user.name.slice(0, 2).toUpperCase()}
-          </span>
-          <div>
-            <h1 className="font-headline text-headline-lg">{user.name}</h1>
-            <p className="font-body text-body-md text-purple-light">
-              {user.email} • {user.city}
-            </p>
+    <div className="eg-page-enter">
+      {/* Midnight Profile Hero Banner (Phase 1–11 Consistency) */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-midnight via-deep-navy to-navy-surface text-card-surface">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-0 h-64 w-64 rounded-full bg-electric-purple/25 blur-3xl"
+        />
+        <div className="relative max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-xl flex flex-col gap-md">
+          <div className="flex flex-wrap items-center justify-between gap-md">
+            <div className="flex items-center gap-md">
+              <span className="w-16 h-16 rounded-full bg-gradient-to-br from-electric-purple to-purple-deep shadow-md text-card-surface font-headline text-headline-md inline-flex items-center justify-center shrink-0">
+                {user.name.slice(0, 2).toUpperCase()}
+              </span>
+              <div>
+                <span className="px-xs py-0.5 rounded-full bg-card-surface/10 border border-card-surface/15 text-purple-light font-label text-label-sm uppercase inline-block">
+                  Customer Account
+                </span>
+                <h1 className="font-headline text-display-lg-mobile md:text-headline-lg text-card-surface mt-micro">
+                  {user.name}
+                </h1>
+                <p className="font-body text-body-md text-purple-light">
+                  {user.email} • {user.city}
+                </p>
+              </div>
+            </div>
+            <div className="bg-navy-surface/80 border border-card-surface/15 rounded-lg p-md flex items-center gap-md">
+              <div>
+                <span className="font-label text-label-sm uppercase text-purple-light">
+                  Ghuru Coins Balance
+                </span>
+                <p className="font-headline text-headline-md text-card-surface tabular-nums">
+                  {balance} Coins
+                </p>
+              </div>
+              <span className="material-symbols-outlined text-[32px] text-purple-light" aria-hidden="true">
+                toll
+              </span>
+            </div>
           </div>
-        </div>
-        <div className="bg-navy-surface border border-card-surface/15 rounded-lg p-md flex items-center gap-md">
-          <div>
-            <span className="font-label text-label-sm uppercase text-purple-light">
-              Ghuru Coins Balance
-            </span>
-            <p className="font-headline text-headline-md text-card-surface tabular-nums">
-              {balance} Coins
-            </p>
-          </div>
-          <span className="material-symbols-outlined text-[32px] text-purple-light" aria-hidden="true">
-            toll
-          </span>
+
+          {/* Quick Account Navigation Strip */}
+          <nav aria-label="Account shortcuts" className="flex flex-wrap items-center gap-xs">
+            <Link
+              to="/my-bookings"
+              className="min-h-[44px] px-md rounded-full bg-card-surface/10 border border-card-surface/15 text-card-surface font-label text-label-sm inline-flex items-center gap-micro hover:bg-card-surface/20 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">confirmation_number</span>
+              My Bookings
+            </Link>
+            <Link
+              to="/wishlist"
+              className="min-h-[44px] px-md rounded-full bg-card-surface/10 border border-card-surface/15 text-card-surface font-label text-label-sm inline-flex items-center gap-micro hover:bg-card-surface/20 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">favorite</span>
+              Wishlist
+            </Link>
+            <Link
+              to="/notifications"
+              className="min-h-[44px] px-md rounded-full bg-card-surface/10 border border-card-surface/15 text-card-surface font-label text-label-sm inline-flex items-center gap-micro hover:bg-card-surface/20 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">notifications</span>
+              Notifications
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                navigate('/');
+              }}
+              className="min-h-[44px] px-md rounded-full bg-card-surface/5 border border-card-surface/15 text-purple-light font-label text-label-sm inline-flex items-center gap-micro hover:bg-card-surface/15 hover:text-card-surface transition-colors sm:ml-auto"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">logout</span>
+              Logout
+            </button>
+          </nav>
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
+      <div className="max-w-container-max mx-auto px-sm md:px-md py-xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
         <form
           onSubmit={saveProfile}
-          className="lg:col-span-7 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md"
+          className="lg:col-span-7 bg-card-surface border border-border-line rounded-lg p-lg shadow-sm flex flex-col gap-md"
         >
-          <h2 className="font-headline text-title-md text-main-text">Preferences &amp; Contact</h2>
-          {savedMsg && <p role="status" className="font-label text-label-md text-success">{savedMsg}</p>}
-          {errorMsg && <p role="alert" className="font-label text-label-md text-error">{errorMsg}</p>}
+          <h2 className="font-headline text-title-md text-main-text">Personal Information &amp; Preferences</h2>
+          {savedMsg && <p role="status" className="p-xs rounded bg-success/10 font-label text-label-md text-success">{savedMsg}</p>}
+          {errorMsg && <p role="alert" className="p-xs rounded bg-error/10 font-label text-label-md text-error">{errorMsg}</p>}
           <label className="flex flex-col gap-micro">
-            <span className="font-label text-label-md">Full Name</span>
+            <span className="font-label text-label-md text-main-text">Full Name</span>
             <input
               type="text"
+              required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="h-[48px] px-sm rounded-md border border-border-line"
+              className="h-[48px] px-sm rounded-md border border-border-line bg-page-bg/40 focus:bg-card-surface focus:border-electric-purple transition-colors"
             />
           </label>
           <label className="flex flex-col gap-micro">
-            <span className="font-label text-label-md">Phone</span>
+            <span className="font-label text-label-md text-main-text">Registered Email (Read-only)</span>
+            <input
+              type="email"
+              readOnly
+              value={user.email}
+              className="h-[48px] px-sm rounded-md border border-border-line bg-page-bg text-secondary-text cursor-not-allowed"
+            />
+          </label>
+          <label className="flex flex-col gap-micro">
+            <span className="font-label text-label-md text-main-text">Phone</span>
             <input
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="h-[48px] px-sm rounded-md border border-border-line"
+              className="h-[48px] px-sm rounded-md border border-border-line bg-page-bg/40 focus:bg-card-surface focus:border-electric-purple transition-colors"
             />
           </label>
           <label className="flex flex-col gap-micro">
-            <span className="font-label text-label-md">Default City</span>
+            <span className="font-label text-label-md text-main-text">Default City</span>
             <select
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              className="h-[48px] px-sm rounded-md border border-border-line"
+              className="h-[48px] px-sm rounded-md border border-border-line bg-page-bg/40 focus:bg-card-surface focus:border-electric-purple transition-colors"
             >
               {CITIES.filter((c) => c !== 'All').map((c) => (
                 <option key={c} value={c}>
@@ -206,7 +266,7 @@ export function UserProfilePage() {
           </label>
 
           <div className="flex flex-col gap-xs">
-            <span className="font-label text-label-md">Event Interests</span>
+            <span className="font-label text-label-md text-main-text">Event Interests</span>
             <div className="flex flex-wrap gap-xs">
               {INTEREST_OPTIONS.map((item) => {
                 const active = interests.includes(item);
@@ -214,11 +274,12 @@ export function UserProfilePage() {
                   <button
                     key={item}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleInterest(item)}
-                    className={`min-h-[36px] px-sm rounded-full font-label text-label-sm transition ${
+                    className={`min-h-[44px] px-sm rounded-full font-label text-label-sm transition-colors ${
                       active
                         ? 'bg-deep-navy text-card-surface'
-                        : 'bg-page-bg border border-border-line text-main-text'
+                        : 'bg-page-bg border border-border-line text-main-text hover:border-electric-purple'
                     }`}
                   >
                     {item}
@@ -240,13 +301,30 @@ export function UserProfilePage() {
             </span>
           </label>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="min-h-[48px] px-lg rounded-md bg-deep-navy text-card-surface font-label text-label-lg w-fit disabled:opacity-60"
-          >
-            {saving ? 'Saving...' : 'Save Preferences'}
-          </button>
+          <div className="flex flex-wrap items-center gap-xs">
+            <button
+              type="submit"
+              disabled={saving}
+              className="min-h-[48px] px-lg rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:bg-purple-deep active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setName(user.name || '');
+                setPhone(user.phone || '');
+                setCity(user.city || 'Chennai');
+                setInterests(user.interests || []);
+                setMarketingOptIn(user.marketingOptIn ?? true);
+                setSavedMsg('');
+                setErrorMsg('');
+              }}
+              className="min-h-[48px] px-md rounded-md border border-border-line bg-card-surface text-main-text font-label text-label-md hover:border-electric-purple transition-colors"
+            >
+              Reset Changes
+            </button>
+          </div>
         </form>
 
         <div className="lg:col-span-5 flex flex-col gap-md">
@@ -367,19 +445,19 @@ export function UserProfilePage() {
             <div className="flex flex-wrap gap-xs pt-xs border-t border-border-line">
               <Link
                 to="/my-bookings"
-                className="min-h-[40px] px-sm rounded-md bg-purple-light text-electric-purple font-label text-label-md inline-flex items-center"
+                className="min-h-[44px] px-sm rounded-md bg-purple-light text-electric-purple font-label text-label-md inline-flex items-center"
               >
                 My Bookings
               </Link>
               <Link
                 to="/reviews"
-                className="min-h-[40px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md inline-flex items-center"
+                className="min-h-[44px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md inline-flex items-center"
               >
                 My Reviews
               </Link>
               <Link
                 to="/wishlist"
-                className="min-h-[40px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md inline-flex items-center"
+                className="min-h-[44px] px-sm rounded-md bg-page-bg border border-border-line font-label text-label-md inline-flex items-center"
               >
                 Wishlist
               </Link>
