@@ -15,6 +15,7 @@ export function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -66,15 +67,19 @@ export function LoginPage() {
   };
 
   return (
-    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl grid grid-cols-1 lg:grid-cols-12 gap-xl items-center">
-      <div className="lg:col-span-6 bg-gradient-to-br from-deep-navy via-navy-surface to-electric-purple text-card-surface rounded-xl p-xl flex flex-col gap-md">
-        <span className="px-sm py-micro rounded-full bg-card-surface/15 text-purple-light font-label text-label-sm uppercase w-fit">
+    <div className="max-w-container-max mx-auto px-sm md:px-md py-xl grid grid-cols-1 lg:grid-cols-12 gap-xl items-center eg-page-enter">
+      <div className="relative overflow-hidden lg:col-span-6 bg-gradient-to-br from-midnight via-deep-navy to-navy-surface text-card-surface rounded-xl p-lg md:p-xl flex flex-col gap-md shadow-lg">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 right-0 h-64 w-64 rounded-full bg-electric-purple/25 blur-3xl"
+        />
+        <span className="relative px-sm py-micro rounded-full bg-card-surface/10 border border-card-surface/15 text-purple-light font-label text-label-sm uppercase w-fit">
           Event Ghuru Account
         </span>
-        <h1 className="font-headline text-display-lg-mobile md:text-headline-lg">
+        <h1 className="relative font-headline text-display-lg-mobile md:text-headline-lg">
           Discover. Book. Experience.
         </h1>
-        <p className="font-body text-body-lg text-purple-light">
+        <p className="relative font-body text-body-lg text-purple-light">
           Access instant QR tickets, saved wishlists, Ghuru Coins rewards, and one-tap checkouts across India.
         </p>
         <div className="bg-navy-surface/80 border border-card-surface/15 rounded-lg p-md flex flex-col gap-xs text-label-md">
@@ -129,10 +134,10 @@ export function LoginPage() {
         </div>
       </div>
 
-      <div className="lg:col-span-6 bg-card-surface border border-border-line rounded-xl p-xl shadow-sm">
-        <h2 className="font-headline text-headline-md text-main-text">Welcome back</h2>
-        <p className="font-body text-body-md text-muted-text mb-md">
-          Sign in to your Event Ghuru account
+      <div className="lg:col-span-6 bg-card-surface border border-border-line rounded-xl p-lg md:p-xl shadow-md">
+        <h2 className="font-headline text-headline-md text-main-text">Welcome Back!</h2>
+        <p className="font-body text-body-md text-secondary-text mb-md">
+          Your next unforgettable experience is just one step away.
         </p>
 
         {(reason === 'wishlist' || reason === 'follow' || safeReturnTo) && (
@@ -151,14 +156,14 @@ export function LoginPage() {
         )}
 
         {error && (
-          <div className="mb-md p-sm rounded-md bg-error/15 text-error font-label text-label-md">
+          <div role="alert" className="mb-md p-sm rounded-md bg-error/15 border border-error/25 text-error font-label text-label-md">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-md">
           <label className="flex flex-col gap-micro">
-            <span className="font-label text-label-md">Email Address</span>
+            <span className="font-label text-label-md text-main-text">Email Address</span>
             <input
               required
               type="email"
@@ -166,26 +171,38 @@ export function LoginPage() {
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-[52px] px-sm rounded-md border border-border-line"
+              className="h-[52px] px-sm rounded-md border border-border-line bg-page-bg/40 focus:bg-card-surface focus:border-electric-purple transition-colors"
             />
           </label>
           <label className="flex flex-col gap-micro">
-            <span className="font-label text-label-md">Password</span>
-            <input
-              required
-              type="password"
-              autoComplete="current-password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="h-[52px] px-sm rounded-md border border-border-line"
-            />
+            <span className="font-label text-label-md text-main-text">Password</span>
+            <div className="relative flex items-center">
+              <input
+                required
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full h-[52px] pl-sm pr-12 rounded-md border border-border-line bg-page-bg/40 focus:bg-card-surface focus:border-electric-purple transition-colors"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-1 w-[44px] h-[44px] rounded-md text-secondary-text hover:text-main-text inline-flex items-center justify-center"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  {showPassword ? 'visibility_off' : 'visibility'}
+                </span>
+              </button>
+            </div>
           </label>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full min-h-[48px] rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:brightness-110 transition"
+            className="w-full min-h-[48px] rounded-md bg-electric-purple text-card-surface font-label text-label-lg hover:bg-purple-deep active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {loading ? 'Signing In...' : 'Sign In'}
           </button>
