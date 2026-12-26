@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useCity, CITIES } from '../../context/CityContext';
@@ -20,6 +20,36 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [headerQuery, setHeaderQuery] = useState('');
+
+  // Close mobile drawer on route change
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  // Lock background scroll & allow Escape dismissal when mobile drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
+
+  const handleHeaderSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = headerQuery.trim();
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (city && city !== 'All') params.set('city', city);
+    navigate(`/search${params.toString() ? `?${params.toString()}` : ''}`);
+  };
 
   const handleSelectCity = (nextCity: string) => {
     setCity(nextCity, { manual: true });
@@ -47,16 +77,20 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
         Skip to main content
       </a>
 
-      {/* TOP NAVIGATION — strict single-row no-wrap across 1366/1024; collapses cleanly <1024px */}
-      <header className="bg-deep-navy text-card-surface sticky top-0 z-40 border-b border-navy-surface">
+      {/* TOP NAVIGATION — premium single-row sticky header; collapses cleanly <1024px */}
+      <header className="bg-deep-navy/95 backdrop-blur-md text-card-surface sticky top-0 z-40 border-b border-card-surface/10 shadow-md">
+        <div
+          aria-hidden="true"
+          className="h-[2px] w-full bg-gradient-to-r from-transparent via-electric-purple/75 to-transparent"
+        />
         <div className="max-w-container-max mx-auto px-sm md:px-md h-[68px] flex items-center justify-between gap-xs">
           <div className="flex items-center gap-xs md:gap-sm lg:gap-md min-w-0">
             <Link
               to="/"
               aria-label="Event Ghuru Home"
-              className="flex items-center gap-xs shrink-0"
+              className="group flex items-center gap-xs shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-purple rounded-md"
             >
-              <span className="w-9 h-9 rounded-sm bg-electric-purple text-card-surface inline-flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-sm bg-gradient-to-br from-electric-purple to-purple-deep shadow-sm shadow-electric-purple/30 text-card-surface inline-flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none">
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   confirmation_number
                 </span>
@@ -80,17 +114,17 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
 
             <nav
               aria-label="Primary"
-              className="hidden lg:flex items-center gap-sm xl:gap-md ml-xs shrink-0"
+              className="hidden lg:flex items-center gap-micro xl:gap-xs ml-xs shrink-0"
             >
               {DESKTOP_LINKS.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   className={({ isActive }) =>
-                    `font-label text-label-md xl:text-label-lg whitespace-nowrap shrink-0 min-h-[44px] inline-flex items-center transition-colors ${
+                    `font-label text-label-md whitespace-nowrap shrink-0 min-h-[44px] px-sm rounded-md inline-flex items-center transition-colors duration-150 motion-reduce:transition-none ${
                       isActive
-                        ? 'text-card-surface underline decoration-vibrant-orange underline-offset-8'
-                        : 'text-purple-light hover:text-card-surface'
+                        ? 'bg-card-surface/10 text-card-surface underline decoration-vibrant-orange decoration-2 underline-offset-8'
+                        : 'text-purple-light hover:text-card-surface hover:bg-card-surface/5'
                     }`
                   }
                 >
@@ -99,7 +133,7 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
               ))}
               <Link
                 to={orgLink}
-                className="font-label text-label-md xl:text-label-lg whitespace-nowrap shrink-0 min-h-[44px] inline-flex items-center text-purple-light hover:text-card-surface transition-colors"
+                className="font-label text-label-md whitespace-nowrap shrink-0 min-h-[44px] px-sm rounded-md inline-flex items-center text-purple-light hover:text-card-surface hover:bg-card-surface/5 transition-colors duration-150 motion-reduce:transition-none"
               >
                 For Organizers
               </Link>
@@ -107,10 +141,33 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-xs shrink-0">
+            {/* Desktop inline search form (>=1280px) */}
+            <form
+              onSubmit={handleHeaderSearch}
+              role="search"
+              aria-label="Search events"
+              className="hidden xl:flex items-center relative w-56"
+            >
+              <span
+                className="material-symbols-outlined text-[18px] text-purple-light/80 absolute left-3 pointer-events-none"
+                aria-hidden="true"
+              >
+                search
+              </span>
+              <input
+                type="search"
+                value={headerQuery}
+                onChange={(e) => setHeaderQuery(e.target.value)}
+                placeholder="Search events, venues..."
+                aria-label="Search events, venues, or artists"
+                className="w-full h-[40px] pl-9 pr-3 rounded-full bg-navy-surface border border-card-surface/15 text-card-surface placeholder:text-purple-light/70 font-body text-body-sm focus:border-electric-purple focus:outline-none transition-colors"
+              />
+            </form>
+
             <Link
               to="/search"
               aria-label="Search events"
-              className="w-[44px] h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 transition-colors shrink-0"
+              className="xl:hidden w-[44px] h-[44px] rounded-full bg-navy-surface text-card-surface inline-flex items-center justify-center hover:bg-electric-purple/30 transition-colors motion-reduce:transition-none shrink-0"
             >
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 search
@@ -120,12 +177,12 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             <Link
               to="/wishlist"
               aria-label="Wishlist"
-              className="hidden xl:inline-flex min-h-[44px] px-sm rounded-md text-purple-light hover:text-card-surface font-label text-label-lg items-center gap-micro whitespace-nowrap shrink-0"
+              title="Wishlist"
+              className="hidden lg:inline-flex w-[44px] h-[44px] rounded-full bg-navy-surface/70 text-purple-light hover:text-card-surface hover:bg-electric-purple/25 items-center justify-center transition-colors motion-reduce:transition-none shrink-0"
             >
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 favorite_border
               </span>
-              <span>Wishlist</span>
             </Link>
 
             {ticketCount > 0 && (
@@ -259,11 +316,25 @@ export function CustomerLayout({ children }: { children: React.ReactNode }) {
             {user ? (
               <>
                 <Link
+                  to="/notifications"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="min-h-[44px] px-sm rounded-md font-label text-label-lg flex items-center text-purple-light hover:bg-deep-navy"
+                >
+                  Notifications
+                </Link>
+                <Link
                   to="/my-bookings"
                   onClick={() => setMobileMenuOpen(false)}
                   className="min-h-[44px] px-sm rounded-md font-label text-label-lg flex items-center text-card-surface hover:bg-deep-navy"
                 >
                   My Bookings
+                </Link>
+                <Link
+                  to="/profile"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="min-h-[44px] px-sm rounded-md font-label text-label-lg flex items-center text-card-surface hover:bg-deep-navy"
+                >
+                  Profile
                 </Link>
                 <button
                   type="button"
