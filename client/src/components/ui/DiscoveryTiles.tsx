@@ -109,7 +109,7 @@ export function CategoryTile({
         category={name}
         aspectClass="aspect-[4/5]"
         className="absolute inset-0"
-        imgClassName={disabled ? '' : 'group-hover:scale-105 transition-transform duration-300'}
+        imgClassName={disabled ? '' : 'group-hover:scale-105 transition-transform duration-300 motion-reduce:transition-none motion-reduce:transform-none'}
       />
       <div className="absolute inset-0 bg-gradient-to-t from-deep-navy via-deep-navy/45 to-transparent" />
       <div className="relative z-10 p-md flex flex-col gap-micro text-card-surface">
