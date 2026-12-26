@@ -7,30 +7,31 @@ interface FooterLinkItem {
 }
 
 const DISCOVER_LINKS: FooterLinkItem[] = [
-  { label: 'All Live Events', to: '/explore', icon: 'explore' },
+  { label: 'Explore Events', to: '/explore', icon: 'explore' },
+  { label: 'Trending Events', to: '/explore?sort=popular', icon: 'trending_up' },
   { label: 'Categories', to: '/categories', icon: 'grid_view' },
-  { label: 'Interactive Map', to: '/map', icon: 'map' },
+  { label: 'Popular Locations', to: '/map', icon: 'map' },
   { label: 'Plan My Weekend', to: '/plan', icon: 'auto_awesome' },
   { label: 'Group Ghuru', to: '/groups', icon: 'groups' },
   { label: 'Verified Reviews', to: '/reviews', icon: 'verified' },
 ];
 
 const ORGANIZER_LINKS: FooterLinkItem[] = [
-  { label: 'For Organizers', to: '/for-organizers', icon: 'storefront' },
+  { label: 'Become an Organizer', to: '/for-organizers', icon: 'storefront' },
   { label: 'Organizer Studio', to: '/organizer/dashboard', icon: 'dashboard' },
   { label: 'Create an Event', to: '/organizer/create-event', icon: 'add_circle' },
   { label: 'Sell-Out Studio', to: '/organizer/sell-out', icon: 'campaign' },
 ];
 
 const SUPPORT_LINKS: FooterLinkItem[] = [
-  { label: 'My Tickets & Wallet', to: '/my-bookings', icon: 'confirmation_number' },
   { label: 'Help & FAQ', to: '/help', icon: 'help' },
-  { label: 'Contact & Grievance', to: '/contact', icon: 'support_agent' },
+  { label: 'Contact Us', to: '/contact', icon: 'support_agent' },
+  { label: 'Booking Support', to: '/my-bookings', icon: 'confirmation_number' },
   { label: 'About Event Ghuru', to: '/about', icon: 'info' },
 ];
 
 const LEGAL_LINKS: FooterLinkItem[] = [
-  { label: 'Terms of Service', to: '/terms', icon: 'description' },
+  { label: 'Terms & Conditions', to: '/terms', icon: 'description' },
   { label: 'Privacy Policy', to: '/privacy', icon: 'shield' },
   { label: 'Refund & Cancellation', to: '/refund-policy', icon: 'currency_rupee' },
 ];
@@ -56,10 +57,10 @@ function FooterColumn({ title, links }: { title: string; links: FooterLinkItem[]
           <li key={item.to}>
             <Link
               to={item.to}
-              className="group inline-flex items-center gap-xs py-micro font-body text-body-md text-card-surface/85 hover:text-card-surface transition-all duration-200 hover:translate-x-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-purple rounded-sm"
+              className="group min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-xs py-micro font-body text-body-md text-card-surface/85 hover:text-card-surface transition-all duration-200 hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-purple rounded-sm"
             >
               <span
-                className="material-symbols-outlined text-[16px] text-purple-light/70 group-hover:text-vibrant-orange transition-colors duration-200 shrink-0"
+                className="material-symbols-outlined text-[16px] text-purple-light/70 group-hover:text-vibrant-orange transition-colors duration-200 motion-reduce:transition-none shrink-0"
                 aria-hidden="true"
               >
                 {item.icon}
@@ -77,7 +78,7 @@ export function SiteFooter() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="relative overflow-hidden bg-gradient-to-b from-navy-surface via-deep-navy to-deep-navy text-card-surface mt-2xl pb-24 lg:pb-0">
+    <footer className="relative overflow-hidden bg-gradient-to-b from-navy-surface via-deep-navy to-midnight text-card-surface mt-2xl pb-24 lg:pb-0">
       {/* Top luminous gradient divider */}
       <div
         aria-hidden="true"
@@ -103,7 +104,7 @@ export function SiteFooter() {
               to="/"
               className="group inline-flex items-center gap-sm w-fit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-purple rounded-md"
             >
-              <span className="w-10 h-10 rounded-md bg-gradient-to-br from-electric-purple to-purple-deep shadow-md shadow-electric-purple/30 inline-flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
+              <span className="w-10 h-10 rounded-md bg-gradient-to-br from-electric-purple to-purple-deep shadow-md shadow-electric-purple/30 inline-flex items-center justify-center transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none">
                 <span className="material-symbols-outlined text-[22px] text-card-surface" aria-hidden="true">
                   confirmation_number
                 </span>
@@ -167,10 +168,10 @@ export function SiteFooter() {
             </span>
             <div>
               <p className="font-label text-label-md text-card-surface">
-                Secure Payments
+                Supported Payment Methods
               </p>
               <p className="font-body text-label-sm text-card-surface/70">
-                256-bit encrypted checkout processed via Razorpay
+                Checkout powered by Razorpay (where configured)
               </p>
             </div>
           </div>
