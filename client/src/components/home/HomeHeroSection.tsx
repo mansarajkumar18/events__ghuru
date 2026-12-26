@@ -92,17 +92,17 @@ export function HomeHeroSection({
   };
 
   return (
-    <section className="relative bg-gradient-to-br from-deep-navy via-navy-surface to-deep-navy text-card-surface overflow-hidden">
+    <section className="relative bg-gradient-to-br from-midnight via-deep-navy to-navy-surface text-card-surface overflow-hidden">
       {activeSlide?.coverImage && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-cover bg-center opacity-15 blur-2xl scale-110 pointer-events-none transition-all duration-500"
+          className="absolute inset-0 bg-cover bg-center opacity-15 blur-2xl scale-110 pointer-events-none transition-all duration-500 motion-reduce:transition-none"
           style={{ backgroundImage: `url(${activeSlide.coverImage})` }}
         />
       )}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-r from-deep-navy/95 via-navy-surface/85 to-purple-deep/45 pointer-events-none"
+        className="absolute inset-0 bg-gradient-to-r from-midnight/95 via-deep-navy/85 to-purple-deep/40 pointer-events-none"
       />
 
       <div className="relative z-10 max-w-container-max mx-auto px-sm md:px-md py-lg lg:py-2xl grid grid-cols-1 lg:grid-cols-12 gap-lg items-center">
@@ -123,12 +123,12 @@ export function HomeHeroSection({
           </span>
 
           <div>
-            <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-card-surface">
-              Verified live experiences. Zero checkout surprises.
+            <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-card-surface tracking-tight">
+              Discover Experiences. Create Memories.
             </h1>
             <p className="font-body text-body-lg text-purple-light max-w-xl mt-xs">
-              Concerts, comedy, food festivals, sports and workshops across India with KYC-checked
-              organizers, upfront all-in INR prices, and instant QR passes.
+              Find amazing events, explore new experiences and book your next unforgettable moment
+              with Event Ghuru — KYC-verified hosts, upfront all-in INR pricing, and instant QR passes.
             </p>
           </div>
 
@@ -234,6 +234,28 @@ export function HomeHeroSection({
                 {nearMeState.message}
               </p>
             )}
+          </div>
+
+          {/* Primary & Secondary Hero CTAs */}
+          <div className="flex flex-wrap items-center gap-sm pt-micro">
+            <Link
+              to={`/explore?city=${encodeURIComponent(city)}`}
+              className="min-h-[48px] px-lg rounded-md bg-vibrant-orange text-deep-navy font-label text-label-lg inline-flex items-center gap-xs shadow-md hover:brightness-95 active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none"
+            >
+              <span>Explore Events</span>
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                arrow_forward
+              </span>
+            </Link>
+            <a
+              href="#upcoming-events"
+              className="min-h-[48px] px-md rounded-md bg-card-surface/10 border border-card-surface/25 text-card-surface font-label text-label-lg inline-flex items-center gap-xs hover:bg-card-surface/20 active:scale-[0.98] transition-all duration-150 motion-reduce:transition-none"
+            >
+              <span>Discover What&apos;s Happening</span>
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                south
+              </span>
+            </a>
           </div>
         </div>
 

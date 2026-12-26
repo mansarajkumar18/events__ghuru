@@ -368,7 +368,7 @@ export function HomePage() {
         )}
 
         {/* SECTION 1: UPCOMING IN CITY (OR LABELLED NEARBY CITIES RESCUE) */}
-        <section className="flex flex-col gap-md">
+        <section id="upcoming-events" className="flex flex-col gap-md scroll-mt-20">
           <div className="flex items-end justify-between gap-sm">
             <div>
               <h2 className="font-headline text-headline-lg text-main-text">
