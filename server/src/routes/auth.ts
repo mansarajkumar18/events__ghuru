@@ -111,7 +111,8 @@ router.post('/register', async (req, res, next) => {
       })
       .catch(() => {});
 
-    await recordSession(req, user.id);
+    // Record session asynchronously so customer/organizer login doesn't wait on an extra DB round-trip
+    void recordSession(req, user.id).catch(() => null);
 
     await prisma.notification
       .create({
@@ -183,7 +184,8 @@ router.post('/login', async (req, res, next) => {
       }
     }
 
-    await recordSession(req, user.id);
+    // Record session asynchronously so customer/organizer login doesn't wait on an extra DB round-trip
+    void recordSession(req, user.id).catch(() => null);
 
     const token = signToken({
       id: user.id,
@@ -307,7 +309,8 @@ router.post('/otp-verify', async (req, res, next) => {
       }
     }
 
-    await recordSession(req, user.id);
+    // Record session asynchronously so customer/organizer login doesn't wait on an extra DB round-trip
+    void recordSession(req, user.id).catch(() => null);
 
     const token = signToken({
       id: user.id,

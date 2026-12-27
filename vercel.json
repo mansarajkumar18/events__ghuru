@@ -4,7 +4,8 @@
   "outputDirectory": "client/dist",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "server/node_modules/.prisma/**"
+      "includeFiles": "server/node_modules/.prisma/**",
+      "maxDuration": 30
     }
   },
   "rewrites": [

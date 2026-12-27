@@ -45,9 +45,21 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     });
   }
 
-  const data = await res.json().catch(() => ({}));
+  const rawText = await res.text().catch(() => '');
+  let data: { error?: string } = {};
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as { error?: string };
+    } catch {
+      // Non-JSON response (e.g. Vercel gateway timeout or cold-start HTML error)
+    }
+  }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const fallback =
+      res.status >= 500 && !data.error
+        ? `Server is temporarily busy or waking up (HTTP ${res.status}). Please retry in a few seconds.`
+        : `Request failed (${res.status})`;
+    throw new Error(data.error || fallback);
   }
   return data as T;
 }
