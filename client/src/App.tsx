@@ -39,6 +39,7 @@ const BookingsAttendeesPage = lazy(() => import('./pages/organizer/BookingsAtten
 const QrScannerPage = lazy(() => import('./pages/organizer/QrScannerPage').then((m) => ({ default: m.QrScannerPage })));
 const RefundsPayoutsPage = lazy(() => import('./pages/organizer/RefundsPayoutsPage').then((m) => ({ default: m.RefundsPayoutsPage })));
 const SellOutStudioPage = lazy(() => import('./pages/organizer/SellOutStudioPage').then((m) => ({ default: m.SellOutStudioPage })));
+const AiContentStudioPage = lazy(() => import('./pages/organizer/AiContentStudioPage').then((m) => ({ default: m.AiContentStudioPage })));
 const ForOrganizersPage = lazy(() => import('./pages/organizer/ForOrganizersPage').then((m) => ({ default: m.ForOrganizersPage })));
 const GroupListPage = lazy(() => import('./pages/customer/GroupListPage').then((m) => ({ default: m.GroupListPage })));
 const GroupGhuruPage = lazy(() => import('./pages/customer/GroupGhuruPage').then((m) => ({ default: m.GroupGhuruPage })));
@@ -133,6 +134,7 @@ export default function App() {
                 <Route path="/organizer/scanner" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><QrScannerPage /></RequireRole>} />
                 <Route path="/organizer/payouts" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><RefundsPayoutsPage /></RequireRole>} />
                 <Route path="/organizer/sell-out" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><SellOutStudioPage /></RequireRole>} />
+                <Route path="/organizer/content-studio" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><AiContentStudioPage /></RequireRole>} />
 
                 {/* Admin Control Shell (Direct URL login; internals protected by ADMIN role) */}
                 <Route path="/admin/login" element={<AdminLoginPage />} />

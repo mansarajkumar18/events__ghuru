@@ -107,6 +107,22 @@ export function AiEventAssistantDrawer({
 }: AiEventAssistantDrawerProps) {
   const [action, setAction] = useState<AiActionKey>(initialAction);
   const [tone, setTone] = useState<'professional' | 'energetic' | 'warm' | 'concise'>('professional');
+  const [titleStyle, setTitleStyle] = useState<'professional' | 'creative' | 'energetic' | 'short' | 'premium'>('professional');
+  const [editableTitle, setEditableTitle] = useState('');
+  const [rejectedCategories, setRejectedCategories] = useState<string[]>([]);
+  const [eventType, setEventType] = useState('Offline');
+  const [targetAudience, setTargetAudience] = useState('');
+  const [eventPurpose, setEventPurpose] = useState('');
+  const [descVariant, setDescVariant] = useState<'short' | 'detailed' | 'professional' | 'engaging'>('professional');
+  const [descDraft, setDescDraft] = useState('');
+  const [descMode, setDescMode] = useState<'preview' | 'edit'>('preview');
+  const [editableHighlights, setEditableHighlights] = useState<string[]>([]);
+  const [newHighlightText, setNewHighlightText] = useState('');
+  const [regenHighlightIdx, setRegenHighlightIdx] = useState<number | null>(null);
+  const [editableTags, setEditableTags] = useState<string[]>([]);
+  const [newTagText, setNewTagText] = useState('');
+  const [rewriteStyle, setRewriteStyle] = useState<'grammar_only' | 'professional' | 'simple' | 'engaging' | 'concise' | 'formal'>('grammar_only');
+  const [grammarRejected, setGrammarRejected] = useState(false);
   const [roughNotes, setRoughNotes] = useState('');
   const [targetField, setTargetField] = useState<AiTargetField>('description');
   const [customText, setCustomText] = useState('');
@@ -164,10 +180,24 @@ export function AiEventAssistantDrawer({
   };
 
   const handleGenerate = async () => {
-    setLoading(true);
     setError('');
     setErrorCode('');
+    if (action === 'TITLE' || action === 'CATEGORY' || action === 'DESCRIPTION' || action === 'HIGHLIGHTS' || action === 'TAGS' || action === 'SEO') {
+      const infoLen = [form.title, form.subtitle, form.description, roughNotes, form.venueName, eventPurpose, targetAudience, form.highlightsText]
+        .filter(Boolean)
+        .join(' ')
+        .trim().length;
+      if (infoLen < 5) {
+        setError('Please enter at least a short event title, idea, purpose, or description (5+ characters) first.');
+        return;
+      }
+    }
+    setLoading(true);
     setResult(null);
+    setEditableTitle('');
+    setRejectedCategories([]);
+    setDescMode('preview');
+    setGrammarRejected(false);
     try {
       const res = await apiFetch<AiAssistResponse>('/organizer/ai/assist', {
         method: 'POST',
@@ -177,13 +207,29 @@ export function AiEventAssistantDrawer({
           context: {
             ...form,
             roughNotes: roughNotes.trim(),
+            eventType: action === 'DESCRIPTION' ? eventType : undefined,
+            targetAudience: action === 'DESCRIPTION' || action === 'HIGHLIGHTS' || action === 'TAGS' ? targetAudience.trim() : undefined,
+            eventPurpose: action === 'DESCRIPTION' || action === 'HIGHLIGHTS' ? eventPurpose.trim() : undefined,
             tone,
+            titleStyle: action === 'TITLE' ? titleStyle : undefined,
+            rewriteStyle: action === 'GRAMMAR' ? rewriteStyle : undefined,
             targetField: action === 'GRAMMAR' || action === 'TAMIL_TO_ENGLISH' ? targetField : undefined,
             text: action === 'GRAMMAR' || action === 'TAMIL_TO_ENGLISH' ? customText : undefined,
           },
         }),
       });
       setResult(res);
+      if (action === 'DESCRIPTION') {
+        const variants = (res.data.variants as Record<string, string> | undefined) || {};
+        setDescVariant('professional');
+        setDescDraft(variants.professional || String(res.data.description || ''));
+      }
+      if (action === 'HIGHLIGHTS' && Array.isArray(res.data.highlights)) {
+        setEditableHighlights(res.data.highlights as string[]);
+      }
+      if (action === 'TAGS' && Array.isArray(res.data.tags)) {
+        setEditableTags(res.data.tags as string[]);
+      }
       if (res.quota) setStatus(res.quota);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to generate AI suggestions.';
@@ -191,6 +237,39 @@ export function AiEventAssistantDrawer({
       if (/not configured/i.test(msg)) setErrorCode('AI_PROVIDER_UNCONFIGURED');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRegenerateSingleHighlight = async (idx: number) => {
+    const target = editableHighlights[idx];
+    if (!target) return;
+    setRegenHighlightIdx(idx);
+    setError('');
+    try {
+      const res = await apiFetch<AiAssistResponse>('/organizer/ai/assist', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'HIGHLIGHTS',
+          eventId: eventId || undefined,
+          context: {
+            ...form,
+            roughNotes: roughNotes.trim(),
+            targetAudience: targetAudience.trim() || undefined,
+            eventPurpose: eventPurpose.trim() || undefined,
+            replaceHighlight: target,
+            existingHighlights: editableHighlights.filter((_, i) => i !== idx),
+          },
+        }),
+      });
+      const replacement = Array.isArray(res.data.highlights) ? String(res.data.highlights[0] || '') : '';
+      if (replacement) {
+        setEditableHighlights((prev) => prev.map((h, i) => (i === idx ? replacement : h)));
+      }
+      if (res.quota) setStatus(res.quota);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to regenerate highlight.');
+    } finally {
+      setRegenHighlightIdx(null);
     }
   };
 
@@ -261,6 +340,11 @@ export function AiEventAssistantDrawer({
                         setResult(null);
                         setError('');
                         setErrorCode('');
+                        setEditableTitle('');
+                        setRejectedCategories([]);
+                        setGrammarRejected(false);
+                        setEditableHighlights([]);
+                        setEditableTags([]);
                       }}
                       className={`min-h-[34px] px-xs rounded-md font-label text-label-sm inline-flex items-center gap-micro border transition ${
                         action === a.key
@@ -292,6 +376,23 @@ export function AiEventAssistantDrawer({
                   ))}
                 </select>
               </label>
+              {action === 'GRAMMAR' && (
+                <label className="flex flex-col gap-micro">
+                  <span className="font-label text-label-sm">Correction / Rewrite Style</span>
+                  <select
+                    value={rewriteStyle}
+                    onChange={(e) => setRewriteStyle(e.target.value as typeof rewriteStyle)}
+                    className="h-[40px] px-xs rounded-md border border-border-line bg-card-surface font-body text-body-sm"
+                  >
+                    <option value="grammar_only">Grammar &amp; Spelling Only</option>
+                    <option value="professional">Professional</option>
+                    <option value="simple">Simple &amp; Clear</option>
+                    <option value="engaging">Attractive &amp; Engaging</option>
+                    <option value="concise">Concise</option>
+                    <option value="formal">Formal</option>
+                  </select>
+                </label>
+              )}
               <label className="flex flex-col gap-micro">
                 <span className="font-label text-label-sm">
                   {action === 'TAMIL_TO_ENGLISH' ? 'Tamil / Tanglish Draft Text' : 'Text to Proofread'}
@@ -311,20 +412,70 @@ export function AiEventAssistantDrawer({
             </div>
           ) : (
             <div className="flex flex-col gap-xs">
-              {supportsTone && (
+              {action === 'TITLE' && (
                 <label className="flex flex-col gap-micro">
-                  <span className="font-label text-label-sm">Writing Tone</span>
+                  <span className="font-label text-label-sm">Title Style</span>
                   <select
-                    value={tone}
-                    onChange={(e) => setTone(e.target.value as typeof tone)}
+                    value={titleStyle}
+                    onChange={(e) => setTitleStyle(e.target.value as typeof titleStyle)}
                     className="h-[40px] px-xs rounded-md border border-border-line bg-card-surface font-body text-body-sm"
                   >
                     <option value="professional">Professional</option>
+                    <option value="creative">Creative</option>
                     <option value="energetic">Energetic</option>
-                    <option value="warm">Warm &amp; Welcoming</option>
-                    <option value="concise">Concise</option>
+                    <option value="short">Short &amp; Punchy</option>
+                    <option value="premium">Premium</option>
                   </select>
                 </label>
+              )}
+              {supportsTone && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
+                  <label className="flex flex-col gap-micro">
+                    <span className="font-label text-label-sm">Event Type</span>
+                    <select
+                      value={eventType}
+                      onChange={(e) => setEventType(e.target.value)}
+                      className="h-[40px] px-xs rounded-md border border-border-line bg-card-surface font-body text-body-sm"
+                    >
+                      <option value="Offline">Offline / In-Person</option>
+                      <option value="Online">Online / Virtual</option>
+                      <option value="Hybrid">Hybrid</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-micro">
+                    <span className="font-label text-label-sm">Default Tone</span>
+                    <select
+                      value={tone}
+                      onChange={(e) => setTone(e.target.value as typeof tone)}
+                      className="h-[40px] px-xs rounded-md border border-border-line bg-card-surface font-body text-body-sm"
+                    >
+                      <option value="professional">Professional</option>
+                      <option value="energetic">Energetic</option>
+                      <option value="warm">Warm &amp; Welcoming</option>
+                      <option value="concise">Concise</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-micro sm:col-span-2">
+                    <span className="font-label text-label-sm">Target Audience (Optional)</span>
+                    <input
+                      type="text"
+                      value={targetAudience}
+                      onChange={(e) => setTargetAudience(e.target.value)}
+                      placeholder="e.g., College students, indie music fans, families"
+                      className="h-[38px] px-xs rounded-md border border-border-line bg-card-surface font-body text-body-sm"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-micro sm:col-span-2">
+                    <span className="font-label text-label-sm">Event Purpose (Optional)</span>
+                    <input
+                      type="text"
+                      value={eventPurpose}
+                      onChange={(e) => setEventPurpose(e.target.value)}
+                      placeholder="e.g., Album launch, networking meetup, weekend festival"
+                      className="h-[38px] px-xs rounded-md border border-border-line bg-card-surface font-body text-body-sm"
+                    />
+                  </label>
+                </div>
               )}
               {action !== 'GUIDANCE' && (
                 <label className="flex flex-col gap-micro">
@@ -416,107 +567,332 @@ export function AiEventAssistantDrawer({
 
               {/* Render by action */}
               {action === 'TITLE' && Array.isArray(result.data.titles) && (
-                <ul className="flex flex-col gap-xs">
-                  {(result.data.titles as string[]).map((t) => (
-                    <li key={t} className="p-xs rounded bg-card-surface border border-border-line flex items-center justify-between gap-xs">
-                      <span className="font-body text-body-sm text-main-text">{t}</span>
-                      <button
-                        type="button"
-                        onClick={() => onApplyPatch({ title: t }, 'Title')}
-                        className="px-xs py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm shrink-0"
-                      >
-                        Apply
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {action === 'CATEGORY' && (
                 <div className="flex flex-col gap-xs">
-                  <div className="p-xs rounded bg-card-surface border border-border-line flex items-center justify-between gap-xs">
-                    <div>
-                      <p className="font-label text-label-md text-main-text">{String(result.data.primary)}</p>
-                      <p className="font-body text-caption text-muted-text">
-                        Confidence: {Math.round(Number(result.data.confidence || 0) * 100)}%
-                      </p>
+                  <ul className="flex flex-col gap-xs">
+                    {(result.data.titles as string[]).map((t) => (
+                      <li
+                        key={t}
+                        className={`p-xs rounded bg-card-surface border flex items-center justify-between gap-xs ${
+                          editableTitle === t ? 'border-electric-purple' : 'border-border-line'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setEditableTitle(t)}
+                          className="text-left font-body text-body-sm text-main-text flex-1 hover:text-electric-purple"
+                        >
+                          {t}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onApplyPatch({ title: t }, 'Title')}
+                          className="px-xs py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm shrink-0"
+                        >
+                          Apply
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {editableTitle && (
+                    <div className="p-xs rounded bg-card-surface border border-electric-purple/40 flex flex-col gap-micro">
+                      <span className="font-label text-label-sm text-electric-purple">
+                        Edit Selected Title Before Applying
+                      </span>
+                      <input
+                        type="text"
+                        value={editableTitle}
+                        onChange={(e) => setEditableTitle(e.target.value)}
+                        className="h-[38px] px-xs rounded border border-border-line bg-page-bg font-body text-body-sm"
+                      />
+                      <div className="flex gap-xs">
+                        <button
+                          type="button"
+                          disabled={editableTitle.trim().length < 3}
+                          onClick={() => onApplyPatch({ title: editableTitle.trim() }, 'Title')}
+                          className="px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm disabled:opacity-50"
+                        >
+                          Apply Edited Title
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditableTitle('')}
+                          className="px-sm py-micro rounded bg-page-bg border border-border-line text-muted-text font-label text-label-sm"
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onApplyPatch({ category: String(result.data.primary) }, 'Category')}
-                      className="px-xs py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm"
-                    >
-                      Apply
-                    </button>
-                  </div>
-                  {Boolean(result.data.reason) && (
-                    <p className="font-body text-caption text-muted-text">{String(result.data.reason)}</p>
                   )}
                 </div>
               )}
 
-              {action === 'DESCRIPTION' && (
-                <div className="flex flex-col gap-xs">
-                  {Boolean(result.data.subtitle) && (
-                    <div className="p-xs rounded bg-card-surface border border-border-line">
-                      <span className="font-label text-label-sm text-muted-text">Suggested Subtitle</span>
-                      <p className="font-body text-body-sm text-main-text mt-micro">{String(result.data.subtitle)}</p>
-                    </div>
-                  )}
-                  <div className="p-xs rounded bg-card-surface border border-border-line">
-                    <span className="font-label text-label-sm text-muted-text">Suggested Description</span>
-                    <p className="font-body text-body-sm text-main-text whitespace-pre-line mt-micro">{String(result.data.description)}</p>
+              {action === 'CATEGORY' && (() => {
+                const primaryCat = String(result.data.primary || '');
+                const primaryConf = Math.round(Number(result.data.confidence || 0) * 100);
+                const primaryReason = String(result.data.reason || '');
+                const rawAlts = Array.isArray(result.data.alternatives) ? result.data.alternatives : [];
+                const alts = rawAlts
+                  .map((item) =>
+                    typeof item === 'string'
+                      ? { category: item, confidence: 50, reason: '' }
+                      : {
+                          category: String((item as { category?: string }).category || ''),
+                          confidence: Math.round(Number((item as { confidence?: number }).confidence || 0.5) * 100),
+                          reason: String((item as { reason?: string }).reason || ''),
+                        }
+                  )
+                  .filter((a) => a.category && !rejectedCategories.includes(a.category));
+                const showPrimary = primaryCat && !rejectedCategories.includes(primaryCat);
+                return (
+                  <div className="flex flex-col gap-xs">
+                    {showPrimary ? (
+                      <div className="p-xs rounded bg-card-surface border border-electric-purple/40 flex flex-col gap-micro">
+                        <div className="flex items-start justify-between gap-xs">
+                          <div>
+                            <p className="font-label text-label-md text-main-text">
+                              {primaryCat}{' '}
+                              <span className="text-caption text-electric-purple font-normal">
+                                (Recommended • {primaryConf}%)
+                              </span>
+                            </p>
+                            {primaryReason && (
+                              <p className="font-body text-caption text-muted-text mt-micro">{primaryReason}</p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex gap-xs mt-micro">
+                          <button
+                            type="button"
+                            onClick={() => onApplyPatch({ category: primaryCat }, 'Category')}
+                            className="px-xs py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm"
+                          >
+                            Select &amp; Apply
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejectedCategories((prev) => [...prev, primaryCat])}
+                            className="px-xs py-micro rounded bg-page-bg border border-border-line text-muted-text font-label text-label-sm"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="font-body text-caption text-muted-text">
+                        Primary suggestion dismissed. Your current category was not changed.
+                      </p>
+                    )}
+
+                    {alts.map((alt) => (
+                      <div
+                        key={alt.category}
+                        className="p-xs rounded bg-card-surface border border-border-line flex flex-col gap-micro"
+                      >
+                        <p className="font-label text-label-sm text-main-text">
+                          {alt.category}{' '}
+                          <span className="text-caption text-muted-text font-normal">
+                            (Alternative • {alt.confidence}%)
+                          </span>
+                        </p>
+                        {alt.reason && (
+                          <p className="font-body text-caption text-muted-text">{alt.reason}</p>
+                        )}
+                        <div className="flex gap-xs mt-micro">
+                          <button
+                            type="button"
+                            onClick={() => onApplyPatch({ category: alt.category }, 'Category')}
+                            className="px-xs py-micro rounded bg-purple-light text-electric-purple font-label text-label-sm"
+                          >
+                            Select &amp; Apply
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejectedCategories((prev) => [...prev, alt.category])}
+                            className="px-xs py-micro rounded bg-page-bg border border-border-line text-muted-text font-label text-label-sm"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
+                );
+              })()}
+
+              {action === 'DESCRIPTION' && (() => {
+                const variants = (result.data.variants as Record<string, string> | undefined) || {};
+                const variantOptions: Array<{ key: 'short' | 'detailed' | 'professional' | 'engaging'; label: string }> = [
+                  { key: 'short', label: 'Short' },
+                  { key: 'detailed', label: 'Detailed' },
+                  { key: 'professional', label: 'Professional' },
+                  { key: 'engaging', label: 'Engaging' },
+                ];
+                return (
+                  <div className="flex flex-col gap-xs">
+                    {Boolean(result.data.subtitle) && (
+                      <div className="p-xs rounded bg-card-surface border border-border-line">
+                        <span className="font-label text-label-sm text-muted-text">Suggested Subtitle</span>
+                        <p className="font-body text-body-sm text-main-text mt-micro">{String(result.data.subtitle)}</p>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-micro">
+                      {variantOptions.map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setDescVariant(opt.key);
+                            setDescDraft(variants[opt.key] || String(result.data.description || ''));
+                            setDescMode('preview');
+                          }}
+                          className={`px-xs py-micro rounded-md font-label text-label-sm border ${
+                            descVariant === opt.key
+                              ? 'bg-electric-purple text-card-surface border-electric-purple'
+                              : 'bg-card-surface text-main-text border-border-line'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="p-xs rounded bg-card-surface border border-border-line flex flex-col gap-micro">
+                      <div className="flex items-center justify-between gap-xs">
+                        <span className="font-label text-label-sm text-muted-text">
+                          {variantOptions.find((o) => o.key === descVariant)?.label} Description
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setDescMode((m) => (m === 'preview' ? 'edit' : 'preview'))}
+                          className="font-label text-label-sm text-electric-purple hover:underline"
+                        >
+                          {descMode === 'preview' ? 'Edit' : 'Preview'}
+                        </button>
+                      </div>
+                      {descMode === 'edit' ? (
+                        <textarea
+                          rows={6}
+                          value={descDraft}
+                          onChange={(e) => setDescDraft(e.target.value)}
+                          className="p-xs rounded border border-border-line bg-page-bg font-body text-body-sm text-main-text"
+                        />
+                      ) : (
+                        <p className="font-body text-body-sm text-main-text whitespace-pre-line">
+                          {descDraft || String(result.data.description || '')}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-xs">
+                      <button
+                        type="button"
+                        disabled={(descDraft || '').trim().length < 20}
+                        onClick={() =>
+                          onApplyPatch(
+                            {
+                              description: (descDraft || String(result.data.description || '')).trim(),
+                              ...(result.data.subtitle ? { subtitle: String(result.data.subtitle) } : {}),
+                            },
+                            `${variantOptions.find((o) => o.key === descVariant)?.label || ''} Description`
+                          )
+                        }
+                        className="px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm disabled:opacity-50"
+                      >
+                        Apply to Event Form
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(descDraft || String(result.data.description || ''))}
+                        className="px-sm py-micro rounded bg-card-surface border border-border-line text-main-text font-label text-label-sm"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {action === 'HIGHLIGHTS' && editableHighlights.length > 0 && (
+                <div className="flex flex-col gap-xs">
+                  <ul className="flex flex-col gap-micro">
+                    {editableHighlights.map((h, idx) => (
+                      <li key={idx} className="p-xs rounded bg-card-surface border border-border-line flex items-center gap-micro">
+                        <input
+                          type="text"
+                          value={h}
+                          onChange={(e) =>
+                            setEditableHighlights((prev) =>
+                              prev.map((item, i) => (i === idx ? e.target.value : item))
+                            )
+                          }
+                          aria-label={`Highlight ${idx + 1}`}
+                          className="flex-1 min-w-0 h-[34px] px-xs rounded border border-border-line/70 bg-page-bg font-body text-body-sm"
+                        />
+                        <button
+                          type="button"
+                          disabled={regenHighlightIdx !== null}
+                          onClick={() => handleRegenerateSingleHighlight(idx)}
+                          title="Regenerate this highlight"
+                          aria-label={`Regenerate highlight ${idx + 1}`}
+                          className="w-8 h-8 rounded bg-purple-light text-electric-purple hover:bg-electric-purple hover:text-card-surface disabled:opacity-50 inline-flex items-center justify-center shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            {regenHighlightIdx === idx ? 'progress_activity' : 'refresh'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditableHighlights((prev) => prev.filter((_, i) => i !== idx))}
+                          title="Remove highlight"
+                          aria-label={`Remove highlight ${idx + 1}`}
+                          className="w-8 h-8 rounded text-muted-text hover:text-error inline-flex items-center justify-center shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="flex gap-micro">
+                    <input
+                      type="text"
+                      value={newHighlightText}
+                      onChange={(e) => setNewHighlightText(e.target.value)}
+                      placeholder="Add another highlight..."
+                      className="flex-1 min-w-0 h-[34px] px-xs rounded border border-border-line bg-card-surface font-body text-body-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newHighlightText.trim();
+                        if (!clean) return;
+                        setEditableHighlights((prev) => [...prev, clean]);
+                        setNewHighlightText('');
+                      }}
+                      className="px-xs rounded bg-page-bg border border-border-line text-main-text font-label text-label-sm"
+                    >
+                      + Add
+                    </button>
+                  </div>
+
                   <div className="flex flex-wrap gap-xs">
                     <button
                       type="button"
+                      disabled={editableHighlights.filter((h) => h.trim()).length === 0}
                       onClick={() =>
                         onApplyPatch(
-                          {
-                            description: String(result.data.description),
-                            ...(result.data.subtitle ? { subtitle: String(result.data.subtitle) } : {}),
-                          },
-                          'Description & Subtitle'
-                        )
-                      }
-                      className="px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm"
-                    >
-                      Apply to Form
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => copyText(String(result.data.description))}
-                      className="px-sm py-micro rounded bg-card-surface border border-border-line text-main-text font-label text-label-sm"
-                    >
-                      Copy
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {action === 'HIGHLIGHTS' && Array.isArray(result.data.highlights) && (
-                <div className="flex flex-col gap-xs">
-                  <ul className="list-disc pl-sm font-body text-body-sm text-main-text flex flex-col gap-micro">
-                    {(result.data.highlights as string[]).map((h) => (
-                      <li key={h}>{h}</li>
-                    ))}
-                  </ul>
-                  <div className="flex gap-xs">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onApplyPatch(
-                          { highlightsText: (result.data.highlights as string[]).join('\n') },
+                          { highlightsText: editableHighlights.map((h) => h.trim()).filter(Boolean).join('\n') },
                           'Highlights'
                         )
                       }
-                      className="px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm"
+                      className="px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm disabled:opacity-50"
                     >
-                      Apply Highlights
+                      Apply Highlights to Form
                     </button>
                     <button
                       type="button"
-                      onClick={() => copyText((result.data.highlights as string[]).join('\n'))}
+                      onClick={() => copyText(editableHighlights.map((h) => h.trim()).filter(Boolean).join('\n'))}
                       className="px-sm py-micro rounded bg-card-surface border border-border-line text-main-text font-label text-label-sm"
                     >
                       Copy
@@ -525,81 +901,182 @@ export function AiEventAssistantDrawer({
                 </div>
               )}
 
-              {action === 'TAGS' && Array.isArray(result.data.tags) && (
+              {action === 'TAGS' && editableTags.length > 0 && (
                 <div className="flex flex-col gap-xs">
                   <div className="flex flex-wrap gap-micro">
-                    {(result.data.tags as string[]).map((tag) => (
-                      <span key={tag} className="px-xs py-micro rounded-full bg-card-surface border border-border-line font-label text-label-sm">
-                        {tag}
+                    {editableTags.map((tag, idx) => (
+                      <span
+                        key={`${tag}-${idx}`}
+                        className="pl-xs pr-micro py-micro rounded-full bg-card-surface border border-border-line font-label text-label-sm inline-flex items-center gap-micro"
+                      >
+                        <input
+                          type="text"
+                          value={tag}
+                          aria-label={`Tag ${idx + 1}`}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/^#+/, '').toLowerCase();
+                            setEditableTags((prev) => prev.map((t, i) => (i === idx ? val : t)));
+                          }}
+                          className="w-24 bg-transparent border-0 p-0 text-label-sm focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Remove tag ${tag}`}
+                          onClick={() => setEditableTags((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-muted-text hover:text-error leading-none"
+                        >
+                          ×
+                        </button>
                       </span>
                     ))}
                   </div>
+                  <div className="flex gap-micro">
+                    <input
+                      type="text"
+                      value={newTagText}
+                      onChange={(e) => setNewTagText(e.target.value)}
+                      placeholder="Add tag (no #)..."
+                      className="flex-1 min-w-0 h-[34px] px-xs rounded border border-border-line bg-card-surface font-body text-body-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newTagText.replace(/^#+/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+                        if (!clean || editableTags.some((t) => t.trim().toLowerCase() === clean)) {
+                          setNewTagText('');
+                          return;
+                        }
+                        setEditableTags((prev) => [...prev, clean]);
+                        setNewTagText('');
+                      }}
+                      className="px-xs rounded bg-page-bg border border-border-line text-main-text font-label text-label-sm"
+                    >
+                      + Add
+                    </button>
+                  </div>
                   <p className="font-body text-caption text-muted-text">
-                    Dedicated tag storage is optional — copy tags below for promotions or social posts.
+                    AI-suggested tags are temporary — copy cleaned tags for promotions or listings.
                   </p>
                   <button
                     type="button"
-                    onClick={() => copyText((result.data.tags as string[]).join(', '), 'Tags copied!')}
-                    className="self-start px-sm py-micro rounded bg-card-surface border border-border-line text-main-text font-label text-label-sm"
-                  >
-                    Copy Tags
-                  </button>
-                </div>
-              )}
-
-              {action === 'SEO' && (
-                <div className="flex flex-col gap-xs">
-                  <div className="p-xs rounded bg-card-surface border border-border-line">
-                    <span className="font-label text-label-sm text-muted-text">SEO Title</span>
-                    <p className="font-body text-body-sm text-main-text">{String(result.data.seoTitle || '')}</p>
-                  </div>
-                  <div className="p-xs rounded bg-card-surface border border-border-line">
-                    <span className="font-label text-label-sm text-muted-text">Meta Description</span>
-                    <p className="font-body text-body-sm text-main-text">{String(result.data.seoDescription || '')}</p>
-                  </div>
-                  {Array.isArray(result.data.keywords) && (
-                    <div className="flex flex-wrap gap-micro">
-                      {(result.data.keywords as string[]).map((kw) => (
-                        <span key={kw} className="px-xs py-micro rounded bg-card-surface border border-border-line font-label text-label-sm">
-                          {kw}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyText(
-                        `Title: ${result.data.seoTitle || ''}\nDescription: ${result.data.seoDescription || ''}\nKeywords: ${(result.data.keywords as string[] | undefined)?.join(', ') || ''}`,
-                        'SEO copy copied!'
-                      )
-                    }
-                    className="self-start px-sm py-micro rounded bg-card-surface border border-border-line text-main-text font-label text-label-sm"
-                  >
-                    Copy SEO Pack
-                  </button>
-                </div>
-              )}
-
-              {action === 'GRAMMAR' && (
-                <div className="flex flex-col gap-xs">
-                  <div className="p-xs rounded bg-card-surface border border-border-line">
-                    <span className="font-label text-label-sm text-muted-text">Corrected ({FIELD_LABELS[targetField]})</span>
-                    <p className="font-body text-body-sm text-main-text whitespace-pre-line mt-micro">{String(result.data.corrected)}</p>
-                  </div>
-                  {Array.isArray(result.data.changesSummary) && result.data.changesSummary.length > 0 && (
-                    <ul className="list-disc pl-sm font-body text-caption text-muted-text">
-                      {(result.data.changesSummary as string[]).map((c) => <li key={c}>{c}</li>)}
-                    </ul>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onApplyPatch({ [targetField]: String(result.data.corrected) }, FIELD_LABELS[targetField])}
+                    onClick={() => {
+                      const unique = Array.from(new Set(editableTags.map((t) => t.trim().toLowerCase()).filter(Boolean)));
+                      copyText(unique.join(', '), 'Tags copied!');
+                    }}
                     className="self-start px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm"
                   >
-                    Apply to {FIELD_LABELS[targetField]}
+                    Copy Validated Tags
                   </button>
                 </div>
+              )}
+
+              {action === 'SEO' && (() => {
+                const groups: Array<{ label: string; items: string[] }> = [
+                  { label: 'Primary Keywords', items: Array.isArray(result.data.primaryKeywords) ? (result.data.primaryKeywords as string[]) : [] },
+                  { label: 'Secondary Keywords', items: Array.isArray(result.data.secondaryKeywords) ? (result.data.secondaryKeywords as string[]) : [] },
+                  { label: 'Long-Tail Keywords', items: Array.isArray(result.data.longTailKeywords) ? (result.data.longTailKeywords as string[]) : [] },
+                  { label: 'Event Search Phrases', items: Array.isArray(result.data.eventPhrases) ? (result.data.eventPhrases as string[]) : [] },
+                  { label: 'Location Keywords', items: Array.isArray(result.data.locationKeywords) ? (result.data.locationKeywords as string[]) : [] },
+                ].filter((g) => g.items.length > 0);
+                const fallbackKeywords =
+                  groups.length === 0 && Array.isArray(result.data.keywords)
+                    ? (result.data.keywords as string[])
+                    : [];
+                return (
+                  <div className="flex flex-col gap-xs">
+                    <div className="p-xs rounded bg-card-surface border border-border-line">
+                      <span className="font-label text-label-sm text-muted-text">SEO Title</span>
+                      <p className="font-body text-body-sm text-main-text">{String(result.data.seoTitle || '')}</p>
+                    </div>
+                    <div className="p-xs rounded bg-card-surface border border-border-line">
+                      <span className="font-label text-label-sm text-muted-text">Meta Description</span>
+                      <p className="font-body text-body-sm text-main-text">{String(result.data.seoDescription || '')}</p>
+                    </div>
+                    {groups.map((g) => (
+                      <div key={g.label} className="flex flex-col gap-micro">
+                        <span className="font-label text-label-sm text-muted-text">{g.label}</span>
+                        <div className="flex flex-wrap gap-micro">
+                          {g.items.map((kw) => (
+                            <span key={kw} className="px-xs py-micro rounded bg-card-surface border border-border-line font-label text-label-sm">
+                              {kw}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    {fallbackKeywords.length > 0 && (
+                      <div className="flex flex-wrap gap-micro">
+                        {fallbackKeywords.map((kw) => (
+                          <span key={kw} className="px-xs py-micro rounded bg-card-surface border border-border-line font-label text-label-sm">
+                            {kw}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {Boolean(result.data.relevanceNote) && (
+                      <p className="font-body text-caption text-main-text">
+                        <strong>Relevance:</strong> {String(result.data.relevanceNote)}
+                      </p>
+                    )}
+                    <p className="font-body text-caption text-muted-text">
+                      AI-generated suggestions only — no verified search volume or ranking data.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          `Title: ${result.data.seoTitle || ''}\nDescription: ${result.data.seoDescription || ''}\nKeywords: ${(result.data.keywords as string[] | undefined)?.join(', ') || ''}`,
+                          'SEO pack copied!'
+                        )
+                      }
+                      className="self-start px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm"
+                    >
+                      Copy SEO Pack
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {action === 'GRAMMAR' && (
+                grammarRejected ? (
+                  <p className="font-body text-caption text-muted-text">
+                    Changes rejected. Your original {FIELD_LABELS[targetField]} was kept unchanged.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-xs">
+                    <div className="grid grid-cols-1 gap-xs">
+                      <div className="p-xs rounded bg-card-surface border border-border-line">
+                        <span className="font-label text-label-sm text-muted-text">Original ({FIELD_LABELS[targetField]})</span>
+                        <p className="font-body text-body-sm text-muted-text whitespace-pre-line mt-micro">{customText}</p>
+                      </div>
+                      <div className="p-xs rounded bg-card-surface border border-electric-purple/40">
+                        <span className="font-label text-label-sm text-electric-purple">Improved Suggestion</span>
+                        <p className="font-body text-body-sm text-main-text whitespace-pre-line mt-micro">{String(result.data.corrected)}</p>
+                      </div>
+                    </div>
+                    {Array.isArray(result.data.changesSummary) && result.data.changesSummary.length > 0 && (
+                      <ul className="list-disc pl-sm font-body text-caption text-muted-text">
+                        {(result.data.changesSummary as string[]).map((c) => <li key={c}>{c}</li>)}
+                      </ul>
+                    )}
+                    <div className="flex flex-wrap gap-xs">
+                      <button
+                        type="button"
+                        onClick={() => onApplyPatch({ [targetField]: String(result.data.corrected) }, FIELD_LABELS[targetField])}
+                        className="px-sm py-micro rounded bg-electric-purple text-card-surface font-label text-label-sm"
+                      >
+                        Accept &amp; Apply
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGrammarRejected(true)}
+                        className="px-sm py-micro rounded bg-page-bg border border-border-line text-muted-text font-label text-label-sm"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                )
               )}
 
               {action === 'TAMIL_TO_ENGLISH' && (

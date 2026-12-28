@@ -8,6 +8,7 @@ const ORG_NAV = [
   { to: '/organizer/create-event', icon: 'add_circle', label: 'Create Event', badgeKey: 'pendingApprovalCount' as const },
   { to: '/organizer/pricing', icon: 'sell', label: 'Tickets & Pricing' },
   { to: '/organizer/sell-out', icon: 'auto_awesome', label: 'Sell-Out Studio' },
+  { to: '/organizer/content-studio', icon: 'campaign', label: 'AI Content Studio' },
   { to: '/organizer/attendees', icon: 'group', label: 'Attendees' },
   { to: '/organizer/scanner', icon: 'qr_code_scanner', label: 'QR Gate Scanner' },
   { to: '/organizer/payouts', icon: 'account_balance', label: 'Refunds & Payouts', badgeKey: 'pendingRefundsCount' as const },

@@ -38,7 +38,14 @@ export interface AiEventContext {
   highlightsText?: string;
   refundPolicy?: string;
   roughNotes?: string;
+  eventType?: string;
+  targetAudience?: string;
+  eventPurpose?: string;
+  replaceHighlight?: string;
+  existingHighlights?: string[];
   tone?: 'professional' | 'energetic' | 'warm' | 'concise';
+  titleStyle?: 'professional' | 'creative' | 'energetic' | 'short' | 'premium';
+  rewriteStyle?: 'grammar_only' | 'professional' | 'simple' | 'engaging' | 'concise' | 'formal';
   tierNames?: string[];
   minPriceInr?: number;
   hasCoverImage?: boolean;
@@ -75,7 +82,14 @@ export function buildPrompts(action: AiAction, ctx: AiEventContext): {
       highlights: ctx.highlightsText || '',
       refundPolicy: ctx.refundPolicy || '',
       roughNotes: ctx.roughNotes || '',
+      eventType: ctx.eventType || '',
+      targetAudience: ctx.targetAudience || '',
+      eventPurpose: ctx.eventPurpose || '',
+      replaceHighlight: ctx.replaceHighlight || '',
+      existingHighlights: ctx.existingHighlights || [],
       tone: ctx.tone || 'professional',
+      titleStyle: ctx.titleStyle || 'professional',
+      rewriteStyle: ctx.rewriteStyle || 'grammar_only',
       tierNames: ctx.tierNames || [],
       minPriceInr: ctx.minPriceInr,
       hasCoverImage: ctx.hasCoverImage,
@@ -89,46 +103,63 @@ export function buildPrompts(action: AiAction, ctx: AiEventContext): {
   switch (action) {
     case 'TITLE':
       return {
-        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "titles": string[] } — 4 to 5 compelling, clear event titles (4–10 words each, no clickbait, no emojis).`,
-        userPrompt: `Generate title options from this event context:\n${groundTruth}`,
+        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "titles": string[] } — 4 to 5 compelling, clear event titles (4–10 words each, style=${ctx.titleStyle || 'professional'}, no clickbait, no emojis).`,
+        userPrompt: `Generate title options in a "${ctx.titleStyle || 'professional'}" style from this event context:\n${groundTruth}`,
         maxOutputTokens: 350,
       };
     case 'CATEGORY':
       return {
-        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "primary": one of [${EVENT_CATEGORIES.map((c) => `"${c}"`).join(', ')}], "confidence": number (0..1), "alternatives": array of 0..2 allowed categories, "reason": string }.`,
-        userPrompt: `Suggest the best Events Ghuru category for this event:\n${groundTruth}`,
-        maxOutputTokens: 300,
+        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "primary": one of [${EVENT_CATEGORIES.map((c) => `"${c}"`).join(', ')}], "confidence": number (0..1), "reason": string (1 short sentence explaining why), "alternatives": array of 0..2 objects { "category": allowed category, "confidence": number (0..1), "reason": string } }.`,
+        userPrompt: `Suggest the best Events Ghuru category (and up to 2 valid alternatives with short explanations) for this event:\n${groundTruth}`,
+        maxOutputTokens: 380,
       };
     case 'DESCRIPTION':
       return {
-        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "subtitle": string (max 120 chars), "description": string (2–3 clean paragraphs, 60–180 words, accurate to provided facts only, tone=${ctx.tone || 'professional'}) }.`,
-        userPrompt: `Write a crisp subtitle and professional event description using only these facts:\n${groundTruth}`,
-        maxOutputTokens: 650,
+        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "subtitle": string (max 120 chars), "description": string (same as professional variant for compatibility), "variants": { "short": string (1–2 crisp sentences, 25–55 words), "detailed": string (2–3 rich paragraphs, 110–220 words), "professional": string (clean structured copy, 60–140 words), "engaging": string (warm, energetic, audience-focused copy, 60–140 words) } }. Maintain factual accuracy — never invent dates, locations, speakers, artists, or facilities. Avoid repeated sentences across paragraphs.`,
+        userPrompt: `Generate a subtitle and 4 event description variants (short, detailed, professional, engaging) grounded strictly in these facts:\n${groundTruth}`,
+        maxOutputTokens: 1100,
       };
     case 'HIGHLIGHTS':
+      if (ctx.replaceHighlight) {
+        return {
+          systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "highlights": string[] } — EXACTLY 1 concise, unique replacement highlight (max 80 chars, no leading bullet symbols) that replaces replaceHighlight and does NOT duplicate any item in existingHighlights.`,
+          userPrompt: `Generate 1 fresh, unique replacement highlight for "${ctx.replaceHighlight}" based strictly on these event facts:\n${groundTruth}`,
+          maxOutputTokens: 180,
+        };
+      }
       return {
-        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "highlights": string[] } — 4 to 6 short scannable bullet points (each max 80 chars, no leading bullet symbols).`,
+        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "highlights": string[] } — 4 to 6 short, unique, scannable bullet points (each max 80 chars, no leading bullet symbols, zero duplicates).`,
         userPrompt: `Generate key event highlights grounded strictly in these facts:\n${groundTruth}`,
-        maxOutputTokens: 350,
+        maxOutputTokens: 380,
       };
     case 'TAGS':
       return {
-        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "tags": string[] } — 5 to 8 concise lowercase discovery tags (1–3 words each, no # symbol).`,
+        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "tags": string[] } — 6 to 10 concise, unique, lowercase discovery tags (1–3 words each, no # symbol, no duplicates, no unrelated terms). Ground strictly in title, category, description, highlights, location, and audience.`,
         userPrompt: `Generate relevant event discovery tags for:\n${groundTruth}`,
-        maxOutputTokens: 250,
+        maxOutputTokens: 280,
       };
     case 'SEO':
       return {
-        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "seoTitle": string (max 60 chars), "seoDescription": string (max 155 chars), "keywords": string[] (6–10 practical search keywords including city/category) }.`,
-        userPrompt: `Generate SEO title, meta description, and keywords for:\n${groundTruth}`,
-        maxOutputTokens: 450,
+        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "seoTitle": string (max 60 chars), "seoDescription": string (max 155 chars), "primaryKeywords": string[] (2–4 terms), "secondaryKeywords": string[] (3–5 terms), "longTailKeywords": string[] (3–5 phrases), "eventPhrases": string[] (2–4 natural search phrases), "locationKeywords": string[] (2–4 city/venue phrases if location provided), "keywords": string[] (combined deduplicated list), "relevanceNote": string (1–2 brief sentences explaining keyword relevance). NEVER invent search volume, traffic, or ranking claims.`,
+        userPrompt: `Generate practical, grouped SEO keywords (primary, secondary, long-tail, event phrases, location-based) and explain relevance for:\n${groundTruth}`,
+        maxOutputTokens: 650,
       };
-    case 'GRAMMAR':
+    case 'GRAMMAR': {
+      const styleGuide: Record<string, string> = {
+        grammar_only: 'Minimal grammar, spelling, and punctuation fixes only while keeping original tone and structure.',
+        professional: 'Rewrite in a polished, trustworthy, professional tone preserving every fact.',
+        simple: 'Rewrite in simple, clear, easy-to-read English preserving every fact.',
+        engaging: 'Rewrite in an attractive, engaging, audience-friendly tone preserving every fact.',
+        concise: 'Rewrite more concisely by removing filler words while preserving every fact.',
+        formal: 'Rewrite in a formal, dignified tone preserving every fact.',
+      };
+      const style = ctx.rewriteStyle || 'grammar_only';
       return {
-        systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "corrected": string (preserve meaning, facts, numbers, and proper nouns with minimal clean English grammar/spelling fixes), "changesSummary": string[] (1–4 brief bullet points describing edits) }.`,
-        userPrompt: `Correct English grammar, spelling, and readability of inputText while keeping all facts identical:\n${groundTruth}`,
-        maxOutputTokens: 700,
+        systemPrompt: `${BASE_SYSTEM_PROMPT}\nStyle Instruction: ${styleGuide[style] || styleGuide.grammar_only}\nSchema: { "corrected": string (never change dates, prices, venues, names, or other factual details), "changesSummary": string[] (1–4 brief bullet points describing edits) }.`,
+        userPrompt: `Apply style="${style}" to improve inputText while keeping all factual details identical:\n${groundTruth}`,
+        maxOutputTokens: 780,
       };
+    }
     case 'TAMIL_TO_ENGLISH':
       return {
         systemPrompt: `${BASE_SYSTEM_PROMPT}\nSchema: { "englishText": string (natural, polished English event copy translated/improved from Tamil or Tanglish inputText), "preservedTerms": string[] (proper nouns, artist/venue/cultural terms kept accurately), "notes": string (1 brief sentence noting any ambiguity or [VERIFY] marker) }.`,
@@ -187,40 +218,142 @@ export function validateAiOutput(
       if (!isValidCategory(obj.primary)) {
         return { valid: false, error: 'AI suggested an unsupported category.' };
       }
-      const alternatives = Array.isArray(obj.alternatives)
-        ? obj.alternatives.filter((c): c is EventCategory => isValidCategory(c) && c !== obj.primary).slice(0, 2)
-        : [];
+      const rawAlts = Array.isArray(obj.alternatives) ? obj.alternatives : [];
+      const alternatives: Array<{ category: EventCategory; confidence: number; reason: string }> = [];
+      for (const item of rawAlts) {
+        if (typeof item === 'string' && isValidCategory(item) && item !== obj.primary) {
+          alternatives.push({ category: item, confidence: 0.5, reason: '' });
+        } else if (item && typeof item === 'object') {
+          const rec = item as Record<string, unknown>;
+          if (isValidCategory(rec.category) && rec.category !== obj.primary) {
+            alternatives.push({
+              category: rec.category,
+              confidence: Math.max(0, Math.min(1, Number(rec.confidence) || 0.5)),
+              reason: typeof rec.reason === 'string' ? rec.reason.trim().slice(0, 200) : '',
+            });
+          }
+        }
+        if (alternatives.length >= 2) break;
+      }
       const confidence = Math.max(0, Math.min(1, Number(obj.confidence) || 0.7));
       const reason = typeof obj.reason === 'string' ? obj.reason.trim().slice(0, 240) : '';
-      return { valid: true, data: { primary: obj.primary, confidence, alternatives, reason } };
+      return {
+        valid: true,
+        data: {
+          primary: obj.primary,
+          primaryId: obj.primary,
+          confidence,
+          alternatives,
+          reason,
+        },
+      };
     }
     case 'DESCRIPTION': {
       const subtitle = typeof obj.subtitle === 'string' ? obj.subtitle.trim().slice(0, 160) : '';
-      const description = typeof obj.description === 'string' ? obj.description.trim().slice(0, 2500) : '';
+      const rawVariants =
+        obj.variants && typeof obj.variants === 'object' && !Array.isArray(obj.variants)
+          ? (obj.variants as Record<string, unknown>)
+          : {};
+      const cleanVariant = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 2800) : '');
+      const fallbackDesc = cleanVariant(obj.description);
+      const professional = cleanVariant(rawVariants.professional) || fallbackDesc;
+      const short = cleanVariant(rawVariants.short) || professional.slice(0, 320);
+      const detailed = cleanVariant(rawVariants.detailed) || professional;
+      const engaging = cleanVariant(rawVariants.engaging) || professional;
+      const description = professional || detailed || engaging || short;
       if (description.length < 20) {
         return { valid: false, error: 'AI description was too short. Please try again.' };
       }
-      return { valid: true, data: { subtitle, description } };
+      return {
+        valid: true,
+        data: {
+          subtitle,
+          description,
+          variants: { short, detailed, professional, engaging },
+        },
+      };
     }
     case 'HIGHLIGHTS': {
-      const highlights = stringArray(obj.highlights, 8, 120);
+      const seen = new Set<string>();
+      const highlights: string[] = [];
+      for (const h of stringArray(obj.highlights, 8, 120)) {
+        const cleaned = h.replace(/^[-•*\d.)\s]+/, '').trim();
+        const key = cleaned.toLowerCase();
+        if (cleaned && !seen.has(key)) {
+          seen.add(key);
+          highlights.push(cleaned);
+        }
+      }
       if (highlights.length === 0) return { valid: false, error: 'AI returned no valid highlights.' };
       return { valid: true, data: { highlights } };
     }
     case 'TAGS': {
-      const tags = stringArray(obj.tags, 10, 40).map((t) => t.replace(/^#+/, '').toLowerCase());
+      const seen = new Set<string>();
+      const tags: string[] = [];
+      for (const rawTag of stringArray(obj.tags, 14, 40)) {
+        const cleaned = rawTag.replace(/^#+/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (cleaned.length >= 2 && !seen.has(cleaned)) {
+          seen.add(cleaned);
+          tags.push(cleaned);
+        }
+        if (tags.length >= 10) break;
+      }
       if (tags.length === 0) return { valid: false, error: 'AI returned no valid tags.' };
       return { valid: true, data: { tags } };
     }
     case 'SEO': {
+      const dedupeArr = (val: unknown, max: number) => {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        for (const item of stringArray(val, max * 2, 70)) {
+          const clean = item.trim();
+          const key = clean.toLowerCase();
+          if (clean && !seen.has(key)) {
+            seen.add(key);
+            out.push(clean);
+          }
+          if (out.length >= max) break;
+        }
+        return out;
+      };
       const seoTitle = typeof obj.seoTitle === 'string' ? obj.seoTitle.trim().slice(0, 80) : '';
       const seoDescription =
         typeof obj.seoDescription === 'string' ? obj.seoDescription.trim().slice(0, 200) : '';
-      const keywords = stringArray(obj.keywords, 12, 60);
+      const primaryKeywords = dedupeArr(obj.primaryKeywords, 6);
+      const secondaryKeywords = dedupeArr(obj.secondaryKeywords, 8);
+      const longTailKeywords = dedupeArr(obj.longTailKeywords, 8);
+      const eventPhrases = dedupeArr(obj.eventPhrases, 6);
+      const locationKeywords = dedupeArr(obj.locationKeywords, 6);
+      const keywords = dedupeArr(
+        [
+          ...primaryKeywords,
+          ...secondaryKeywords,
+          ...longTailKeywords,
+          ...eventPhrases,
+          ...locationKeywords,
+          ...stringArray(obj.keywords, 12, 70),
+        ],
+        20
+      );
+      const relevanceNote =
+        typeof obj.relevanceNote === 'string' ? obj.relevanceNote.trim().slice(0, 320) : '';
       if (!seoTitle && !seoDescription && keywords.length === 0) {
         return { valid: false, error: 'AI returned empty SEO metadata.' };
       }
-      return { valid: true, data: { seoTitle, seoDescription, keywords } };
+      return {
+        valid: true,
+        data: {
+          seoTitle,
+          seoDescription,
+          primaryKeywords,
+          secondaryKeywords,
+          longTailKeywords,
+          eventPhrases,
+          locationKeywords,
+          keywords,
+          relevanceNote,
+        },
+      };
     }
     case 'GRAMMAR': {
       const corrected = typeof obj.corrected === 'string' ? obj.corrected.trim().slice(0, 4000) : '';

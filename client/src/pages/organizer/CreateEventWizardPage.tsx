@@ -442,7 +442,17 @@ export function CreateEventWizardPage() {
           <div className="lg:col-span-8 bg-card-surface border border-border-line rounded-lg p-lg flex flex-col gap-md">
             <h2 className="font-headline text-title-md text-main-text">1. Basics &amp; Media</h2>
             <label className="flex flex-col gap-micro">
-              <span className="font-label text-label-md">Event Title *</span>
+              <div className="flex items-center justify-between gap-xs">
+                <span className="font-label text-label-md">Event Title *</span>
+                <button
+                  type="button"
+                  onClick={() => openAiAssistant('TITLE')}
+                  className="font-label text-label-sm text-electric-purple hover:underline inline-flex items-center gap-micro"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+                  AI Suggest
+                </button>
+              </div>
               <input
                 required
                 type="text"
@@ -464,7 +474,17 @@ export function CreateEventWizardPage() {
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-sm">
               <label className="flex flex-col gap-micro">
-                <span className="font-label text-label-md">Category</span>
+                <div className="flex items-center justify-between gap-xs">
+                  <span className="font-label text-label-md">Category</span>
+                  <button
+                    type="button"
+                    onClick={() => openAiAssistant('CATEGORY')}
+                    className="font-label text-label-sm text-electric-purple hover:underline inline-flex items-center gap-micro"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+                    AI Suggest
+                  </button>
+                </div>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
@@ -493,7 +513,17 @@ export function CreateEventWizardPage() {
               </label>
             </div>
             <label className="flex flex-col gap-micro">
-              <span className="font-label text-label-md">Full Event Description (min 20 chars) *</span>
+              <div className="flex items-center justify-between gap-xs">
+                <span className="font-label text-label-md">Full Event Description (min 20 chars) *</span>
+                <button
+                  type="button"
+                  onClick={() => openAiAssistant('DESCRIPTION')}
+                  className="font-label text-label-sm text-electric-purple hover:underline inline-flex items-center gap-micro"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+                  AI Suggest
+                </button>
+              </div>
               <textarea
                 required
                 rows={4}
@@ -637,7 +667,17 @@ export function CreateEventWizardPage() {
               />
             </label>
             <label className="flex flex-col gap-micro">
-              <span className="font-label text-label-md">Highlights (one per line)</span>
+              <div className="flex items-center justify-between gap-xs">
+                <span className="font-label text-label-md">Highlights (one per line)</span>
+                <button
+                  type="button"
+                  onClick={() => openAiAssistant('HIGHLIGHTS')}
+                  className="font-label text-label-sm text-electric-purple hover:underline inline-flex items-center gap-micro"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+                  AI Suggest
+                </button>
+              </div>
               <textarea
                 rows={3}
                 value={highlightsText}

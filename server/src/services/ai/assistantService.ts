@@ -27,7 +27,7 @@ function getTodayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function getOrResetDaily(organizerId: string) {
+export function getOrResetDaily(organizerId: string) {
   const today = getTodayKey();
   const cur = dailyUsage.get(organizerId);
   if (!cur || cur.day !== today) {
@@ -36,6 +36,15 @@ function getOrResetDaily(organizerId: string) {
     return fresh;
   }
   return cur;
+}
+
+export function recordAiUsage(organizerId: string, tokensIn: number, tokensOut: number, costUsd: number) {
+  const usage = getOrResetDaily(organizerId);
+  usage.count += 1;
+  usage.tokensIn += tokensIn;
+  usage.tokensOut += tokensOut;
+  usage.costUsd += costUsd;
+  return usage;
 }
 
 export function getOrganizerAiStatus(organizerId: string) {
@@ -99,10 +108,35 @@ function sanitizeContext(ctx: AiEventContext): AiEventContext {
     highlightsText: redactPii(sanitizeString(ctx.highlightsText, 1200)),
     refundPolicy: redactPii(sanitizeString(ctx.refundPolicy, 600)),
     roughNotes: redactPii(sanitizeString(ctx.roughNotes, 2500)),
+    eventType: sanitizeString(ctx.eventType, 40),
+    targetAudience: redactPii(sanitizeString(ctx.targetAudience, 200)),
+    eventPurpose: redactPii(sanitizeString(ctx.eventPurpose, 300)),
+    replaceHighlight: redactPii(sanitizeString(ctx.replaceHighlight, 160)),
+    existingHighlights: Array.isArray(ctx.existingHighlights)
+      ? ctx.existingHighlights
+          .slice(0, 12)
+          .map((h) => redactPii(sanitizeString(h, 140)))
+          .filter(Boolean)
+      : [],
     tone:
       ctx.tone === 'energetic' || ctx.tone === 'warm' || ctx.tone === 'concise'
         ? ctx.tone
         : 'professional',
+    titleStyle:
+      ctx.titleStyle === 'creative' ||
+      ctx.titleStyle === 'energetic' ||
+      ctx.titleStyle === 'short' ||
+      ctx.titleStyle === 'premium'
+        ? ctx.titleStyle
+        : 'professional',
+    rewriteStyle:
+      ctx.rewriteStyle === 'professional' ||
+      ctx.rewriteStyle === 'simple' ||
+      ctx.rewriteStyle === 'engaging' ||
+      ctx.rewriteStyle === 'concise' ||
+      ctx.rewriteStyle === 'formal'
+        ? ctx.rewriteStyle
+        : 'grammar_only',
     tierNames: Array.isArray(ctx.tierNames)
       ? ctx.tierNames.slice(0, 10).map((t) => sanitizeString(t, 60)).filter(Boolean)
       : [],
@@ -172,6 +206,46 @@ export async function runAiAssistant(params: {
       error: 'Please enter or select text to improve before running this assistant action.',
       quota: getOrganizerAiStatus(organizerId),
     };
+  }
+
+  if (
+    action === 'TITLE' ||
+    action === 'CATEGORY' ||
+    action === 'DESCRIPTION' ||
+    action === 'HIGHLIGHTS' ||
+    action === 'TAGS' ||
+    action === 'SEO'
+  ) {
+    const infoLen = [
+      cleanCtx.title,
+      cleanCtx.subtitle,
+      cleanCtx.description,
+      cleanCtx.roughNotes,
+      cleanCtx.venueName,
+      cleanCtx.eventPurpose,
+      cleanCtx.targetAudience,
+      cleanCtx.highlightsText,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .trim().length;
+    if (infoLen < 5) {
+      const msgMap: Record<string, string> = {
+        TITLE: 'Please enter at least a short event idea, venue, or description (5+ characters) before generating titles.',
+        CATEGORY: 'Please enter at least an event title, description, or rough idea (5+ characters) before suggesting a category.',
+        DESCRIPTION: 'Please enter at least an event title, purpose, or rough notes (5+ characters) before generating descriptions.',
+        HIGHLIGHTS: 'Please enter at least an event title, description, or rough notes (5+ characters) before generating highlights.',
+        TAGS: 'Please enter at least an event title, description, or highlights (5+ characters) before generating tags.',
+        SEO: 'Please enter at least an event title, description, or highlights (5+ characters) before generating SEO keywords.',
+      };
+      return {
+        ok: false,
+        statusCode: 400,
+        errorCode: 'AI_INSUFFICIENT_CONTEXT',
+        error: msgMap[action],
+        quota: getOrganizerAiStatus(organizerId),
+      };
+    }
   }
 
   const cfg = getAiProviderConfig();
