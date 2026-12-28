@@ -14,6 +14,7 @@ import organizerRoutes from './routes/organizer.js';
 import adminRoutes from './routes/admin.js';
 import webhookRoutes from './routes/webhooks.js';
 import groupRoutes from './routes/groups.js';
+import aiRoutes from './routes/ai.js';
 import { startScheduledReportsRunner } from './services/reportExportService.js';
 
 function buildCorsOptions(): cors.CorsOptions {
@@ -116,6 +117,7 @@ export function createApp() {
   app.use('/api/admin', adminRoutes);
   app.use('/api/webhooks', webhookRoutes);
   app.use('/api/groups', groupRoutes);
+  app.use('/api/organizer/ai', aiRoutes);
 
   app.get('/sitemap.xml', async (req, res, next) => {
     try {

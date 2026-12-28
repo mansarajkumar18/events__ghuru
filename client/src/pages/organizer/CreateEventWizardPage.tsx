@@ -7,6 +7,11 @@ import { ImageUploadCropper } from '../../components/ui/ImageUploadCropper';
 import { EventImage } from '../../components/ui/EventImage';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { formatInrRaw } from '../../lib/format';
+import {
+  AiEventAssistantDrawer,
+  type AiActionKey,
+  type AiEventFormSnapshot,
+} from '../../components/organizer/AiEventAssistantDrawer';
 import type { EventDoc, TicketTier } from '../../types';
 
 const CATEGORIES = [
@@ -96,6 +101,9 @@ export function CreateEventWizardPage() {
   const [approvalNote, setApprovalNote] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiInitialAction, setAiInitialAction] = useState<AiActionKey>('TITLE');
+  const [undoSnapshot, setUndoSnapshot] = useState<{ label: string; prev: Partial<AiEventFormSnapshot> } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(Boolean(editEventId));
   const [error, setError] = useState('');
@@ -227,6 +235,37 @@ export function CreateEventWizardPage() {
   const minPrice = Math.min(...tiers.map((t) => Math.max(0, Number(t.priceInr) || 0)));
   const paidBlockedByKyc = minPrice > 0 && kycStatus && kycStatus !== 'VERIFIED';
 
+  const openAiAssistant = (actionKey: AiActionKey) => {
+    setAiInitialAction(actionKey);
+    setAiOpen(true);
+  };
+
+  const handleApplyAiPatch = (
+    patch: Partial<Pick<AiEventFormSnapshot, 'title' | 'subtitle' | 'category' | 'description' | 'highlightsText' | 'refundPolicy'>>,
+    label: string
+  ) => {
+    const prev: Partial<AiEventFormSnapshot> = {};
+    if (patch.title !== undefined) { prev.title = title; setTitle(patch.title); }
+    if (patch.subtitle !== undefined) { prev.subtitle = subtitle; setSubtitle(patch.subtitle); }
+    if (patch.category !== undefined) { prev.category = category; setCategory(patch.category); }
+    if (patch.description !== undefined) { prev.description = description; setDescription(patch.description); }
+    if (patch.highlightsText !== undefined) { prev.highlightsText = highlightsText; setHighlightsText(patch.highlightsText); }
+    if (patch.refundPolicy !== undefined) { prev.refundPolicy = refundPolicy; setRefundPolicy(patch.refundPolicy); }
+    setUndoSnapshot({ label, prev });
+  };
+
+  const handleUndoAiPatch = () => {
+    if (!undoSnapshot) return;
+    const { prev } = undoSnapshot;
+    if (prev.title !== undefined) setTitle(prev.title);
+    if (prev.subtitle !== undefined) setSubtitle(prev.subtitle);
+    if (prev.category !== undefined) setCategory(prev.category);
+    if (prev.description !== undefined) setDescription(prev.description);
+    if (prev.highlightsText !== undefined) setHighlightsText(prev.highlightsText);
+    if (prev.refundPolicy !== undefined) setRefundPolicy(prev.refundPolicy);
+    setUndoSnapshot(null);
+  };
+
   const validate = (publishMode: 'SUBMIT' | 'DRAFT') => {
     if (title.trim().length < 3) return 'Event title must be at least 3 characters.';
     if (venueName.trim().length < 2) return 'Venue name is required.';
@@ -320,13 +359,47 @@ export function CreateEventWizardPage() {
             Configure basics, venue, schedule, multiple ticket tiers &amp; refund policy before submitting for Admin Approval.
           </p>
         </div>
-        {existingStatus && (
-          <StatusPill
-            label={existingStatus}
-            tone={existingStatus === 'LIVE' ? 'success' : existingStatus === 'CHANGES_REQUESTED' ? 'error' : 'warning'}
-          />
-        )}
+        <div className="flex flex-wrap items-center gap-xs">
+          <button
+            type="button"
+            onClick={() => openAiAssistant('TITLE')}
+            className="min-h-[40px] px-sm rounded-md bg-purple-light border border-electric-purple/30 text-electric-purple font-label text-label-md inline-flex items-center gap-micro hover:bg-electric-purple hover:text-card-surface transition"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
+            AI Event Assistant
+          </button>
+          {existingStatus && (
+            <StatusPill
+              label={existingStatus}
+              tone={existingStatus === 'LIVE' ? 'success' : existingStatus === 'CHANGES_REQUESTED' ? 'error' : 'warning'}
+            />
+          )}
+        </div>
       </div>
+
+      {undoSnapshot && (
+        <div className="p-sm rounded-md bg-purple-light/70 border border-electric-purple/30 flex flex-wrap items-center justify-between gap-xs">
+          <span className="font-label text-label-md text-main-text">
+            Applied AI suggestion to <strong>{undoSnapshot.label}</strong>.
+          </span>
+          <div className="flex gap-xs">
+            <button
+              type="button"
+              onClick={handleUndoAiPatch}
+              className="font-label text-label-sm underline text-electric-purple"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => setUndoSnapshot(null)}
+              className="font-label text-label-sm text-muted-text"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {approvalNote && (
         <div className="p-sm rounded-md bg-warning/15 border border-warning/40 font-body text-label-md text-main-text">
@@ -684,6 +757,30 @@ export function CreateEventWizardPage() {
           </div>
         </div>
       )}
+      {/* AI Event Assistant Drawer */}
+      <AiEventAssistantDrawer
+        open={aiOpen}
+        initialAction={aiInitialAction}
+        eventId={editEventId}
+        isLiveEvent={existingStatus === 'LIVE' || existingStatus === 'SCHEDULED'}
+        form={{
+          title,
+          subtitle,
+          category,
+          city,
+          neighborhood,
+          venueName,
+          dateDisplay: startAtLocal ? formatDisplayIst(new Date(startAtLocal).toISOString()) : '',
+          description,
+          highlightsText,
+          refundPolicy,
+          tierNames: tiers.map((t) => t.name).filter(Boolean),
+          minPriceInr: minPrice,
+          hasCoverImage: Boolean(coverImage),
+        }}
+        onClose={() => setAiOpen(false)}
+        onApplyPatch={handleApplyAiPatch}
+      />
     </OrganizerLayout>
   );
 }
