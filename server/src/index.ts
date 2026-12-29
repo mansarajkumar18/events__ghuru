@@ -19,6 +19,7 @@ import contentStudioRoutes from './routes/contentStudio.js';
 import pricingAdvisorRoutes from './routes/pricingAdvisor.js';
 import insightsRoutes from './routes/insights.js';
 import revenuePredictorRoutes from './routes/revenuePredictor.js';
+import marketingAssistantRoutes from './routes/marketingAssistant.js';
 import { startScheduledReportsRunner } from './services/reportExportService.js';
 
 function buildCorsOptions(): cors.CorsOptions {
@@ -126,6 +127,7 @@ export function createApp() {
   app.use('/api/organizer/pricing-advisor', pricingAdvisorRoutes);
   app.use('/api/organizer/insights', insightsRoutes);
   app.use('/api/organizer/revenue-predictor', revenuePredictorRoutes);
+  app.use('/api/organizer/marketing-assistant', marketingAssistantRoutes);
 
   app.get('/sitemap.xml', async (req, res, next) => {
     try {
