@@ -44,6 +44,8 @@ const AiPricingAdvisorPage = lazy(() => import('./pages/organizer/AiPricingAdvis
 const AiAudienceInsightsPage = lazy(() => import('./pages/organizer/AiAudienceInsightsPage').then((m) => ({ default: m.AiAudienceInsightsPage })));
 const AiRevenuePredictorPage = lazy(() => import('./pages/organizer/AiRevenuePredictorPage').then((m) => ({ default: m.AiRevenuePredictorPage })));
 const AiMarketingAssistantPage = lazy(() => import('./pages/organizer/AiMarketingAssistantPage').then((m) => ({ default: m.AiMarketingAssistantPage })));
+const AiPerformanceAnalyzerPage = lazy(() => import('./pages/organizer/AiPerformanceAnalyzerPage').then((m) => ({ default: m.AiPerformanceAnalyzerPage })));
+const AiCopilotPage = lazy(() => import('./pages/organizer/AiCopilotPage').then((m) => ({ default: m.AiCopilotPage })));
 const ForOrganizersPage = lazy(() => import('./pages/organizer/ForOrganizersPage').then((m) => ({ default: m.ForOrganizersPage })));
 const GroupListPage = lazy(() => import('./pages/customer/GroupListPage').then((m) => ({ default: m.GroupListPage })));
 const GroupGhuruPage = lazy(() => import('./pages/customer/GroupGhuruPage').then((m) => ({ default: m.GroupGhuruPage })));
@@ -143,6 +145,8 @@ export default function App() {
                 <Route path="/organizer/insights" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><AiAudienceInsightsPage /></RequireRole>} />
                 <Route path="/organizer/revenue-predictor" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><AiRevenuePredictorPage /></RequireRole>} />
                 <Route path="/organizer/marketing-assistant" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><AiMarketingAssistantPage /></RequireRole>} />
+                <Route path="/organizer/performance-analyzer" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><AiPerformanceAnalyzerPage /></RequireRole>} />
+                <Route path="/organizer/copilot" element={<RequireRole roles={['ORGANIZER', 'ADMIN']} fallbackTo="/for-organizers?access=organizer-required"><AiCopilotPage /></RequireRole>} />
 
                 {/* Admin Control Shell (Direct URL login; internals protected by ADMIN role) */}
                 <Route path="/admin/login" element={<AdminLoginPage />} />

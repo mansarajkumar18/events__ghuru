@@ -11,6 +11,8 @@ const ORG_NAV = [
   { to: '/organizer/insights', icon: 'analytics', label: 'AI Insights' },
   { to: '/organizer/revenue-predictor', icon: 'trending_up', label: 'AI Revenue Predictor' },
   { to: '/organizer/marketing-assistant', icon: 'rocket_launch', label: 'AI Marketing Assistant' },
+  { to: '/organizer/performance-analyzer', icon: 'assessment', label: 'AI Performance Analyzer' },
+  { to: '/organizer/copilot', icon: 'smart_toy', label: 'Ghuru AI Copilot' },
   { to: '/organizer/sell-out', icon: 'auto_awesome', label: 'Sell-Out Studio' },
   { to: '/organizer/content-studio', icon: 'campaign', label: 'AI Content Studio' },
   { to: '/organizer/attendees', icon: 'group', label: 'Attendees' },
